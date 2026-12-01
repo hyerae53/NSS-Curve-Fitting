@@ -1,0 +1,91 @@
+"""한국은행 ECOS: 만기별 국고채 금리(일별)와 기준금리(일별) 수집.
+
+출처: 한국은행 경제통계시스템 Open API (https://ecos.bok.or.kr/api/)
+  - 817Y002 시장금리(일별): 국고채 1·2·3·5·10·20·30·50년
+  - 722Y001 한국은행 기준금리(일별, 항목 0101000)
+
+실행:
+  python ecos_rates.py                    # 2000-01-01 ~ 오늘
+  python ecos_rates.py --start 20100101
+
+결과: data/raw/ecos_ktb_daily.csv  (date × 만기, 단위 %)
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import time
+
+import pandas as pd
+import requests
+
+from config import RAW_DIR, get_key
+
+BASE = "https://ecos.bok.or.kr/api/StatisticSearch"
+
+# ECOS StatisticItemList(817Y002)로 확인한 항목 코드
+KTB_ITEMS = {
+    "010190000": "KTB_1Y",
+    "010195000": "KTB_2Y",   # 2021-03부터
+    "010200000": "KTB_3Y",
+    "010200001": "KTB_5Y",
+    "010210000": "KTB_10Y",
+    "010220000": "KTB_20Y",  # 2006-01부터
+    "010230000": "KTB_30Y",  # 2012-09부터
+    "010240000": "KTB_50Y",  # 2016-10부터
+}
+BASE_RATE = ("722Y001", "0101000", "BASE_RATE")
+
+
+def fetch_series(key: str, stat: str, item: str, start: str, end: str,
+                 cycle: str = "D", page_size: int = 10000) -> pd.Series:
+    """한 항목의 시계열을 페이지 단위로 끝까지 받아 Series(index=date)로 돌려준다."""
+    rows, first = [], 1
+    while True:
+        last = first + page_size - 1
+        url = f"{BASE}/{key}/json/kr/{first}/{last}/{stat}/{cycle}/{start}/{end}/{item}"
+        res = requests.get(url, timeout=30).json()
+        if "StatisticSearch" not in res:
+            msg = res.get("RESULT", {})
+            if msg.get("CODE") == "INFO-200":  # 해당 데이터 없음
+                break
+            raise RuntimeError(f"ECOS 오류 {stat}/{item}: {msg}")
+        block = res["StatisticSearch"]
+        rows += block["row"]
+        if last >= int(block["list_total_count"]):
+            break
+        first = last + 1
+        time.sleep(0.2)
+    if not rows:
+        return pd.Series(dtype=float)
+    s = pd.Series(
+        [float(r["DATA_VALUE"]) if r["DATA_VALUE"] not in ("", None) else None for r in rows],
+        index=pd.to_datetime([r["TIME"] for r in rows], format="%Y%m%d"),
+    )
+    return s.sort_index()
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--start", default="20000101")
+    ap.add_argument("--end", default=dt.date.today().strftime("%Y%m%d"))
+    args = ap.parse_args()
+
+    key = get_key("ECOS_API_KEY")
+    cols = {}
+    for item, name in KTB_ITEMS.items():
+        cols[name] = fetch_series(key, "817Y002", item, args.start, args.end)
+        print(f"{name}: {len(cols[name])}건")
+    stat, item, name = BASE_RATE
+    cols[name] = fetch_series(key, stat, item, args.start, args.end)
+    print(f"{name}: {len(cols[name])}건")
+
+    df = pd.DataFrame(cols)  # 결측은 채우지 않는다
+    df.index.name = "date"
+    out = RAW_DIR / "ecos_ktb_daily.csv"
+    df.to_csv(out, encoding="utf-8-sig")
+    print(f"저장: {out}  ({df.index.min():%Y-%m-%d} ~ {df.index.max():%Y-%m-%d}, {len(df)}일)")
+
+
+if __name__ == "__main__":
+    main()

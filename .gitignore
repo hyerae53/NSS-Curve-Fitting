@@ -1,0 +1,13 @@
+# 비밀키
+.env
+**/.env
+
+# 외부 리포트 원문 (저작권)
+*.pdf
+
+# 파이썬·도구
+__pycache__/
+.claude/
+
+# KRX 일별 원본 캐시
+data/raw/krx_*/
