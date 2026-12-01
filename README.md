@@ -68,6 +68,4 @@ data/raw, data/processed   수집·가공 데이터
 ## 참고
 
 - 삼성증권, 「NSS 모델을 활용한 채권 퀀트 전략」 파트1·2 (2023)
-- Y-FoRM, 「Treasury-OIS Spread: Drivers & Relative Value」
-- FIXERS, 「변동성 국면 채권 상대가치 전략 제언」 (2025)
 - Nelson & Siegel (1987), Svensson (1994), Diebold & Li (2006)
