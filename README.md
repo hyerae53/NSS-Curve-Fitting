@@ -65,7 +65,3 @@ data/raw, data/processed   수집·가공 데이터
 - 종목 데이터는 실제 거래가 있던 종목만 있고, 일반채권시장 소량 거래에 비정상 수익률이 섞여 있어 곡선 대비 ±bp 기준으로 거른다.
 - 다음 단계: 종목 상대가치 롱숏 백테스트(삼성증권 NS 롱숏 전략 재현 + leave-one-out 잔차·z-score 보완), walk-forward 검증, 롤다운 반영.
 
-## 참고
-
-- 삼성증권, 「NSS 모델을 활용한 채권 퀀트 전략」 파트1·2 (2023)
-- Nelson & Siegel (1987), Svensson (1994), Diebold & Li (2006)
