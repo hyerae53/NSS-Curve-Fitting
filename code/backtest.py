@@ -2,7 +2,7 @@
 
 수익률 근사: 만기 고정(constant maturity) 액면채를 매일 사서 다음 날 재평가
   r_t = P(쿠폰=y_{t-1}, 금리=y_t, 만기 n) - 1 + y_{t-1} × 경과일/365
-  (롤다운은 반영하지 않음)
+      + 롤다운(선택): -D × [y_NS(n - dt) - y_NS(n)]  (전일 NS 곡선 기준)
 
 손익 단위: bp. 각 다리의 금리 노출(DV01 가중)을 u_i로 두면 손익 ≈ Σ u_i × Δy_i 이므로,
   스프레드 1bp 변화 = 손익 1bp가 되도록 정규화한다.
@@ -64,7 +64,7 @@ def butterfly(rates: pd.DataFrame, lam: float, factors: pd.DataFrame | None = No
               use_ns: bool = False, slope_neutral: bool = True) -> Strategy:
     """BF = 2×10Y - 3Y - 30Y. 상승 베팅 = 10Y 매도, 3Y·30Y 매수.
     slope_neutral이면 날개 비중을 NS 수준·기울기 요인 노출이 모두 0이 되도록 정한다
-    (FIXERS 보고서의 PCA 중립을 NS 요인으로 바꾼 것)."""
+    (PCA 요인 중립 헤지를 NS 요인으로 바꾼 것)."""
     s = (2 * rates["KTB_10Y"] - rates["KTB_3Y"] - rates["KTB_30Y"]) * 100
     if use_ns and factors is not None:
         s = factors["beta2"].reindex(rates.index) * 100
@@ -107,8 +107,20 @@ def positions(z: pd.Series, entry: float, exit_: float, allow: pd.Series | None 
 
 
 # ---------- 백테스트 ----------
+def rolldown_returns(factors: pd.DataFrame, lam: float, n: float, index: pd.Index) -> pd.Series:
+    """롤다운 수익률(소수): 전일 NS 곡선이 그대로일 때 만기가 dt만큼 짧아지며 생기는 금리 하락분 × 듀레이션."""
+    B = factors[["beta0", "beta1", "beta2"]].reindex(index).shift(1).values
+    dt = (index.to_series().diff().dt.days / 365).fillna(0).values
+    y_n = B @ ns_loadings([n], lam)[0]
+    y_short = (ns_loadings(n - dt, lam) * B).sum(axis=1)
+    D = mod_duration(y_n / 100, n)
+    return pd.Series(np.nan_to_num(-D * (y_short - y_n) / 100), index=index)
+
+
 def run(strategy: Strategy, rates: pd.DataFrame, window: int = 756, entry: float = 1.5,
-        exit_: float = 0.5, cost_bp: float = 0.5, vol_filter: str = "전체") -> dict:
+        exit_: float = 0.5, cost_bp: float = 0.5, vol_filter: str = "전체",
+        factors: pd.DataFrame | None = None, lam: float | None = None) -> dict:
+    """factors와 lam을 주면 롤다운까지 반영한다."""
     cols = {3: "KTB_3Y", 10: "KTB_10Y", 30: "KTB_30Y"}
     need = [cols[t] for t in strategy.legs]
     df = rates[need].dropna()
@@ -128,7 +140,10 @@ def run(strategy: Strategy, rates: pd.DataFrame, window: int = 756, entry: float
         y = df[cols[t]]
         D = pd.Series(mod_duration(y / 100, t), index=df.index).shift(1)
         w = -u / D
-        leg_pnl[t] = w * cm_returns(y, t) * 1e4   # bp
+        r = cm_returns(y, t)
+        if factors is not None and lam is not None:
+            r = r + rolldown_returns(factors, lam, t, df.index)
+        leg_pnl[t] = w * r * 1e4   # bp
     unit_pnl = leg_pnl.sum(axis=1)
 
     trades = held.diff().abs().fillna(held.abs())

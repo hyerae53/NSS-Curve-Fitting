@@ -85,35 +85,65 @@ def _points(row: pd.Series):
     return np.array([TENORS[c] for c in obs.index], float), obs.values.astype(float)
 
 
+def _groups(rates: pd.DataFrame, min_points: int):
+    """관측된 만기 조합이 같은 날끼리 묶는다 → 묶음마다 행렬 한 번으로 OLS (일별 루프보다 수백 배 빠름)."""
+    cols = list(TENORS)
+    mask = rates[cols].notna()
+    for pattern, idx in mask.groupby(list(mask.columns)).groups.items():
+        use = [c for c, ok in zip(cols, pattern) if ok]
+        if len(use) >= min_points:
+            yield np.array([TENORS[c] for c in use], float), rates.loc[idx, use]
+
+
 def choose_fixed_lambda(rates: pd.DataFrame, grid=np.linspace(0.3, 6.0, 58), min_points: int = 6) -> float:
     """만기 점이 충분한 날들의 SSE 합이 최소가 되는 λ 하나."""
-    days = [_points(r) for _, r in rates.iterrows()]
-    days = [(t, y) for t, y in days if len(t) >= min_points]
-    sse = [sum(_ols(ns_loadings(t, l), y)[1] ** 2 * len(t) for t, y in days) for l in grid]
+    groups = list(_groups(rates, min_points))
+    if not groups:
+        groups = list(_groups(rates, 4))
+    sse = []
+    for l in grid:
+        total = 0.0
+        for t, Y in groups:
+            X = ns_loadings(t, l)
+            B = np.linalg.lstsq(X, Y.values.T, rcond=None)[0]
+            total += float(((Y.values.T - X @ B) ** 2).sum())
+        sse.append(total)
     return float(grid[int(np.argmin(sse))])
 
 
-def fit_panel(rates: pd.DataFrame, lam: float, min_points: int = 4) -> pd.DataFrame:
-    """일별 NS(λ 고정) 요인 패널. β0 수준, β1 기울기(음수=우상향), β2 곡률."""
+def fit_panel(rates: pd.DataFrame, lam, min_points: int = 4) -> pd.DataFrame:
+    """일별 NS 요인 패널. β0 수준, β1 기울기(음수=우상향), β2 곡률.
+    lam은 숫자(전 기간 하나) 또는 날짜별 λ Series(walk-forward)."""
+    lam_s = lam if isinstance(lam, pd.Series) else pd.Series(float(lam), index=rates.index)
     out = []
-    for d, row in rates.iterrows():
-        t, y = _points(row)
-        if len(t) < min_points:
-            continue
-        beta, rmse = _ols(ns_loadings(t, lam), y)
-        out.append((d, *beta, rmse, len(t)))
-    return pd.DataFrame(out, columns=["date", "beta0", "beta1", "beta2", "rmse", "n_points"]).set_index("date")
+    for t, Y in _groups(rates, min_points):
+        for l, Yl in Y.groupby(lam_s.reindex(Y.index).values):
+            X = ns_loadings(t, l)
+            B = np.linalg.lstsq(X, Yl.values.T, rcond=None)[0]
+            rmse = np.sqrt(((Yl.values.T - X @ B) ** 2).mean(axis=0))
+            out.append(pd.DataFrame({"beta0": B[0], "beta1": B[1], "beta2": B[2], "rmse": rmse,
+                                     "n_points": len(t), "lam": l}, index=Yl.index))
+    return pd.concat(out).sort_index().rename_axis("date")
+
+
+# λ는 사전에 고정한다.
+# 만기 점이 7~8개뿐이라 SSE가 λ에 대해 거의 평평하고 봉우리가 둘(≈1.3, ≈3~5)이어서,
+# 데이터로 고르면 1년치만 추가돼도 1.3 ↔ 3.2로 뒤집힌다. 적합 오차 차이는 작으므로
+# 곡률 로딩 f2가 5년에서 최대가 되도록 λ를 정한다 (f2 최대점: τ/λ ≈ 1.7933).
+CURVATURE_PEAK_YEARS = 5.0
+LAMBDA = CURVATURE_PEAK_YEARS / 1.7933
 
 
 def main() -> None:
     rates = load_rates()
-    lam = choose_fixed_lambda(rates)
+    lam = LAMBDA
     panel = fit_panel(rates, lam)
-    panel.attrs["lambda"] = lam
     out = PROCESSED / "ns_factors.csv"
     panel.to_csv(out)
     (PROCESSED / "ns_lambda.txt").write_text(f"{lam}", encoding="utf-8")
-    print(f"고정 λ = {lam:.2f}년,  {len(panel)}일 적합,  평균 RMSE {panel['rmse'].mean()*100:.1f}bp")
+    print(f"고정 λ = {lam:.2f}년 (곡률 최대 {CURVATURE_PEAK_YEARS:.0f}년),  {len(panel)}일 적합,  "
+          f"평균 RMSE {panel['rmse'].mean()*100:.1f}bp")
+    print(f"참고: 전 기간 SSE 최소 λ = {choose_fixed_lambda(rates):.2f}년 (식별이 약해 사용하지 않음)")
     print(f"저장: {out}")
 
 
