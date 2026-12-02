@@ -97,6 +97,12 @@ def par_to_spot(par: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(spot[:, idx], index=par.index, columns=list(TENORS))
 
 
+def load_funding(index: pd.DatetimeIndex) -> pd.Series:
+    """조달금리(%, 연율): ECOS 한국은행 기준금리를 레포금리 대용으로 쓴다. 고시 사이 날짜는 직전 값으로 채운다."""
+    base = pd.read_csv(RAW_DIR / "ecos_ktb_daily.csv", parse_dates=["date"], index_col="date")["BASE_RATE"].dropna()
+    return base.reindex(base.index.union(index)).ffill().reindex(index).rename("funding")
+
+
 def load_rates() -> pd.DataFrame:
     """분석에 쓰는 국고채 현물금리 패널 (2016-10-11~, 7개 만기)."""
     return par_to_spot(load_par())

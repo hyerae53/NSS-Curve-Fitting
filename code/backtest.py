@@ -5,7 +5,10 @@
   r_t = P(s_t(n - dt), n - dt) / P(s_{t-1}(n), n) - 1
   → 이자(시간 경과)·금리 변화·롤다운이 한 식에 모두 들어간다. s(n - dt)는 오늘 관측 현물금리의 만기 간 선형보간.
 
-손익 단위: bp. 각 다리의 현물금리 노출(DV01 가중)을 u_i로 두면 손익 ≈ Σ u_i × Δs_i 이므로,
+조달비용: DV01을 맞추면 Leg별 명목금액 합이 0이 아니므로, 각 Leg의 수익률에서 조달금리(기준금리, 레포 대용)×dt를 뺀
+  초과수익률로 손익을 계산한다. 빼지 않으면 순매수 Leg의 이자가 공짜로 쌓여 한쪽 방향에 유리한 편향이 생긴다.
+
+손익 단위: bp. 각 Leg의 현물금리 노출(DV01 가중)을 u_i로 두면 손익 ≈ Σ u_i × Δs_i 이므로,
   스프레드 1bp 변화 = 손익 1bp가 되도록 정규화한다.
 
 미래 정보 차단
@@ -20,7 +23,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from ns_model import ns_loadings, tenor_cols
+from ns_model import load_funding, ns_loadings, tenor_cols
 
 
 # ---------- 무이표채 가격·수익률 ----------
@@ -113,8 +116,10 @@ def positions(z: pd.Series, entry: float, exit_: float, allow: pd.Series | None 
 
 # ---------- 백테스트 ----------
 def run(strategy: Strategy, rates: pd.DataFrame, window: int = 756, entry: float = 1.5,
-        exit_: float = 0.5, cost_bp: float = 0.5, vol_filter: str = "전체") -> dict:
-    """rates: 현물금리 패널(%). 다리마다 만기 고정 무이표채로 손익을 계산한다."""
+        exit_: float = 0.5, cost_bp: float = 0.5, vol_filter: str = "전체",
+        funding: pd.Series | None = None) -> dict:
+    """rates: 현물금리 패널(%). Leg마다 만기 고정 무이표채의 조달금리 초과수익률로 손익을 계산한다.
+    funding: 조달금리(%, 연율). 없으면 ECOS 기준금리를 쓴다."""
     cols = {3: "KTB_3Y", 10: "KTB_10Y", 30: "KTB_30Y"}
     need = [cols[t] for t in strategy.legs]
     df = rates[need].dropna()
@@ -128,13 +133,16 @@ def run(strategy: Strategy, rates: pd.DataFrame, window: int = 756, entry: float
     pos = positions(z, entry, exit_, allow)
     held = pos.shift(1).fillna(0)                   # t일 신호 → t+1일 보유
 
-    # 다리별 손익: 노출 u를 명목 비중 w = -u/D로 바꿔 실제 채권 수익률로 계산
+    # Leg별 손익: 노출 u를 명목 비중 w = -u/D로 바꿔 실제 채권의 조달금리 초과수익률로 계산
     leg_pnl = pd.DataFrame(index=df.index)
     expo = {t: (u.reindex(df.index) if isinstance(u, pd.Series) else u) for t, u in strategy.legs.items()}
     zr = rates.loc[df.index]
+    f = load_funding(df.index) if funding is None else funding.reindex(df.index).ffill()
+    dt = df.index.to_series().diff().dt.days.fillna(0) / 365
+    fund_ret = f.shift(1) / 100 * dt                 # 전일 조달금리로 하루치 조달비용
     for t, u in expo.items():
         D = pd.Series(zero_duration(df[cols[t]] / 100, t), index=df.index).shift(1)
-        leg_pnl[t] = -u / D * zero_returns(zr, t) * 1e4   # 노출 u → 명목 비중 -u/D, 손익 bp
+        leg_pnl[t] = -u / D * (zero_returns(zr, t) - fund_ret) * 1e4   # 노출 u → 명목 비중 -u/D, 손익 bp
     unit_pnl = leg_pnl.sum(axis=1)
 
     trades = held.diff().abs().fillna(held.abs())

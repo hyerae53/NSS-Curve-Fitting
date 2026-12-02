@@ -281,9 +281,13 @@ with tab1:
             fl.add_vline(x=LAMBDA, line_dash="dash", line_color="#0f172a")
             fl.update_layout(yaxis=dict(range=[8, 25]), yaxis2=dict(overlaying="y", side="right", showgrid=False, range=[0, 40]))
             fl.update_xaxes(range=[0.5, 12], ticksuffix="년")
-            st.plotly_chart(tight(fl, 106), width="stretch")
-            st.caption(lines(f"파란띠: 교차검증 λ의 95% 신뢰구간 {[round(v, 2) for v in inf['cv']['boot_95']]}",
-                             f"주황띠: 상태공간 최우추정 λ의 95% 신뢰구간 {[round(v, 2) for v in inf['dns_mle']['lr_95']]}",
+            fl = tight(fl, 112)
+            fl.update_layout(showlegend=False, margin=dict(t=6, b=4))
+            st.plotly_chart(fl, width="stretch")
+            st.caption(lines(f"파란 선·띠: 교차검증 오차(bp, 왼쪽 축)와 λ의 95% 신뢰구간 "
+                             f"{[round(v, 2) for v in inf['cv']['boot_95']]}",
+                             f"주황 선·띠: 상태공간 우도비 통계량(오른쪽 축)과 λ의 95% 신뢰구간 "
+                             f"{[round(v, 2) for v in inf['dns_mle']['lr_95']]}",
                              r"\*주황띠는 모형 가정을 전제로 하므로 실제 불확실성은 파란 띠에 더 가까움"))
         else:
             st.info("λ 진단 결과를 보려면 `python lambda_inference.py`를 먼저 실행해야 함")
@@ -337,7 +341,7 @@ with tab2:
 
     legs = {k_: (v.dropna().iloc[-1] if isinstance(v, pd.Series) else v) for k_, v in strat.legs.items()}
     e1, e2 = st.columns([4, 1])
-    e1.caption(lines("최근 기준 다리별 금리 노출(스프레드 상승 1단위)은 "
+    e1.caption(lines("최근 기준 Leg별 금리 노출(스프레드 상승 1단위)은 "
                      + ", ".join(f"{k_}Y {v:+.2f}" for k_, v in legs.items()) + "임",
                      "신호는 과거 데이터로만 계산하고, 신호가 나온 다음 날 체결함",
                      "진입·청산 기준은 사전에 정한 1.5와 0.5를 기본값으로 둠",
@@ -346,16 +350,40 @@ with tab2:
         st.dataframe(res["trades"], width="stretch", height=300)
 
 # ---------- ③ 전략 설명 ----------
-def explain(title: str, bullets: list[str], formula: str | None = None) -> None:
-    """가로로 긴 테두리 영역에 bullet로 설명하고, 수식이 있으면 오른쪽에 둔다."""
+def explain(title: str, bullets: list[str], formula: str | None = None, fig: go.Figure | None = None) -> None:
+    """가로로 긴 카드에 bullet로 설명하고, 수식이나 그래프가 있으면 오른쪽에 둔다."""
     with section(title):
         text = "\n".join(f"- {b}" for b in bullets)
-        if formula:
+        if formula or fig is not None:
             a, b = st.columns([2.3, 1.7], vertical_alignment="center")
             a.markdown(text)
-            b.latex(formula)
+            if fig is not None:
+                b.plotly_chart(fig, width="stretch")
+            else:
+                b.latex(formula)
         else:
             st.markdown(text)
+
+
+def boot_hist() -> go.Figure | None:
+    """연 단위 블록 부트스트랩으로 다시 고른 교차검증 λ 1000개의 분포."""
+    p, jsp = PROCESSED / "lambda_bootstrap.csv", PROCESSED / "lambda_inference.json"
+    if not (p.exists() and jsp.exists()):
+        return None
+    b = pd.read_csv(p)["lam"]
+    inf = json.loads(jsp.read_text(encoding="utf-8"))
+    lo, hi = inf["cv"]["boot_95"]
+    cnt = b.value_counts().sort_index()
+    fh = go.Figure(go.Bar(x=cnt.index, y=cnt.values, width=0.22, name="부트스트랩 λ",
+                          marker_color=[BLUE if lo <= v <= hi else SKY for v in cnt.index],
+                          hovertemplate="λ=%{x}<br>%{y}회<extra></extra>"))
+    fh.add_vrect(x0=inf["dns_mle"]["lr_95"][0], x1=inf["dns_mle"]["lr_95"][1], fillcolor=AMBER, opacity=0.2, line_width=0)
+    fh.add_vline(x=LAMBDA, line_dash="dash", line_color="#0f172a",
+                 annotation_text=f"사용 λ={LAMBDA}", annotation_position="top right", annotation_font_size=10)
+    fh.update_layout(showlegend=False, bargap=0, hovermode="closest")
+    fh.update_xaxes(ticksuffix="년", dtick=1)
+    fh.update_yaxes(title_text="횟수 (1000회 중)")
+    return tight(fh, 210)
 
 
 with tab3:
@@ -381,8 +409,10 @@ with tab3:
         "하루 7개 점에 모수 3개를 맞추므로 곡선의 모양(수준·기울기·곡률)을 설명하기에는 충분함",
         "다만 점이 적어 데이터만으로는 λ가 잘 정해지지 않고, 매일 따로 추정하면 곡률 요인이 크게 흔들림",
         f"교차검증과 상태공간 최우추정이 함께 가리키는 λ = {LAMBDA}으로 고정함",
+        "**오른쪽 그림**: 연도를 복원추출해 교차검증 λ를 1000번 다시 고른 분포이며, "
+        "진한 막대가 95% 구간, 주황 띠가 상태공간 최우추정의 95% 구간임",
         "백테스트에서는 해마다 그 이전 자료만으로 λ를 다시 골라 미래 정보를 쓰지 않음",
-    ])
+    ], fig=boot_hist())
     explain("4. 스티프너 전략 (3Y-10Y)", [
         "현물금리 기울기 스프레드가 장기 평균에서 멀어지면 다시 평균으로 돌아온다고 가정함",
         "3년 z-score가 +1.5보다 크면 곡선이 지나치게 가파르다고 보고 평탄화에 베팅함",
@@ -402,7 +432,8 @@ with tab3:
         "어제 n년 무이표채를 사서 오늘 만기가 줄어든 지점의 현물금리로 재평가하므로, 이자·금리 변화·롤다운이 한 번에 반영됨",
         "**롤다운**: 곡선이 그대로일 때 만기가 짧아지며 금리가 내려가 가격이 오르는 효과이며, "
         "곡선이 가파른 단기 구간에서 특히 큼(숄더 효과)",
-        "다리별 DV01을 맞춰 스프레드가 1bp 움직이면 손익도 1bp 움직이도록 정규화함",
+        "Leg별 DV01을 맞춰 스프레드가 1bp 움직이면 손익도 1bp 움직이도록 정규화함",
+        "DV01을 맞추면 Leg별 명목금액 합이 0이 아니므로, 각 Leg 수익률에서 조달금리(기준금리, 레포 대용)를 뺀 초과수익률로 계산함",
         "진입과 청산마다 거래비용을 차감하고, 신호는 이동창이 꽉 찬 뒤 과거 데이터로만 계산함",
         "t값이 2보다 작으면 수익이 통계적으로 유의하다고 보지 않으며, 같은 기간 데이터로 기준을 고르면 과적합이 됨",
     ], r"r_t=\frac{P\big(s_t(n-\Delta t),\,n-\Delta t\big)}{P\big(s_{t-1}(n),\,n\big)}-1")

@@ -15,7 +15,8 @@ B. 동적 Nelson-Siegel 상태공간 모형 최우추정 (Diebold, Rudebusch & A
    → λ̂_MLE 와 우도비 95% 구간 {λ : 2[ℓ(λ̂) - ℓ(λ)] ≤ 3.84}
    월말, 만기 1·3·5·10·20·30년이 모두 있는 2012-10 이후 자료
 
-실행: python lambda_inference.py → data/processed/lambda_inference.json, lambda_cv_by_lambda.csv, lambda_profile_lik.csv
+실행: python lambda_inference.py → data/processed/lambda_inference.json, lambda_cv_by_lambda.csv, lambda_profile_lik.csv,
+      lambda_bootstrap.csv(부트스트랩 λ 1000개)
 """
 from __future__ import annotations
 
@@ -172,6 +173,7 @@ def main() -> None:
     curve.to_csv(PROCESSED / "lambda_cv_by_lambda.csv")
 
     boot = bootstrap_argmin(sse, n)
+    pd.Series(boot, name="lam").to_csv(PROCESSED / "lambda_bootstrap.csv", index=False)   # 히스토그램용
     boot_i = bootstrap_argmin(sse_i, n_i)
     best, lo1se, hi1se = one_se_range(sse, n)
     wf = walk_forward(sse, n)
