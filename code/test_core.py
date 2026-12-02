@@ -2,30 +2,39 @@
 import numpy as np
 import pandas as pd
 
-from backtest import mod_duration, par_price, positions, wing_weights, zscore
-from ns_model import curve, fit_ns, ns_loadings
+from backtest import positions, wing_weights, zero_duration, zero_price, zero_returns, zscore
+from ns_model import TENORS, curve, fit_ns, ns_loadings, par_to_spot
+
+# 부트스트래핑: 수평 액면곡선이면 현물금리도 같은 값, 우상향이면 장기 현물금리가 액면금리보다 높다
+flat = pd.DataFrame([[3.0] * len(TENORS)], columns=list(TENORS))
+assert np.allclose(par_to_spot(flat).values, 3.0)
+up = pd.DataFrame([np.linspace(2, 4, len(TENORS))], columns=list(TENORS))
+assert (par_to_spot(up)["KTB_30Y"] > up["KTB_30Y"]).all()
 
 # NS: 알려진 β로 만든 곡선을 그대로 복원
-tau, beta = np.array([1, 2, 3, 5, 10, 20, 30, 50.0]), np.array([4.0, -1.0, 0.5])
+tau, beta = np.array(list(TENORS.values()), float), np.array([4.0, -1.0, 0.5])
 assert np.allclose(fit_ns(tau, curve(tau, beta, 4.5), 4.5)["beta"], beta)
 
-# 채권 산식: 액면채 가격 1, 금리가 오르면 가격 하락, 듀레이션 ≈ 가격 변화율
-assert abs(float(par_price(0.03, 0.03, 10)) - 1) < 1e-12
-dP = float(par_price(0.03, 0.0301, 10)) - 1
-assert dP < 0 and abs(-dP / 0.0001 - float(mod_duration(0.03, 10))) < 0.05
+# 무이표채: 듀레이션 ≈ 금리 1bp 변화의 가격 변화율
+p0, p1 = zero_price(0.03, 10), zero_price(0.0301, 10)
+assert abs((p0 - p1) / p0 / 0.0001 - float(zero_duration(0.03, 10))) < 0.01
+
+# 곡선이 수평이고 변하지 않으면 무이표채 수익률 = 그 금리로 보유기간만큼 불어난 이자
+idx = pd.bdate_range("2024-01-01", periods=3)
+spot = pd.DataFrame(3.0, index=idx, columns=list(TENORS))
+r = zero_returns(spot, 10).iloc[1]
+assert abs(r - ((1 + 0.015) ** (2 * 1 / 365) - 1)) < 1e-9
 
 # 버터플라이 날개 비중: NS 수준·기울기 요인 노출이 0
 u3, u30 = wing_weights(4.5)
-L = ns_loadings([3, 10, 30], 4.5)
-assert np.allclose(np.array([u3, 2.0, u30]) @ L[:, :2], 0)
+assert np.allclose(np.array([u3, 2.0, u30]) @ ns_loadings([3, 10, 30], 4.5)[:, :2], 0)
 
 # z-score는 당일 값을 평균·표준편차에 쓰지 않고, 이동창이 차기 전에는 NaN
-s = pd.Series(np.r_[np.zeros(9), 100.0])
-z = zscore(s + np.arange(10) * 1e-3, 5)
+s = pd.Series(np.r_[np.zeros(9), 100.0]) + np.arange(10) * 1e-3
+z = zscore(s, 5)
 assert z.iloc[:5].isna().all() and z.iloc[-1] > 100
 
 # 평균회귀 규칙: z가 +진입을 넘으면 하락 베팅(-1), |z|<청산이면 청산
-p = positions(pd.Series([0, 2.0, 1.0, 0.2, -2.0]), 1.5, 0.5)
-assert p.tolist() == [0, -1, -1, 0, 1]
+assert positions(pd.Series([0, 2.0, 1.0, 0.2, -2.0]), 1.5, 0.5).tolist() == [0, -1, -1, 0, 1]
 
 print("ok")

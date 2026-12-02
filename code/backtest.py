@@ -1,10 +1,11 @@
-"""커브 전략 백테스트: 3Y-10Y 스티프너/플래트너, 3Y-10Y-30Y 버터플라이.
+"""커브 전략 백테스트: 3Y-10Y 스티프너/플래트너, 3Y-10Y-30Y 버터플라이 (현물금리 기준).
 
-수익률 근사: 만기 고정(constant maturity) 액면채를 매일 사서 다음 날 재평가
-  r_t = P(쿠폰=y_{t-1}, 금리=y_t, 만기 n) - 1 + y_{t-1} × 경과일/365
-      + 롤다운: -D × [y(n - dt) - y(n)]  (전일 관측 금리의 선형보간, λ와 무관)
+거래 대상: 만기 n년 무이표채(원금분리채 P-STRIP에 해당). 현물금리 s로 가격이 정해진다: P = (1 + s/2)^(-2n)
+수익률: 어제 n년 무이표채를 사서 오늘 재평가. 오늘은 만기가 dt만큼 줄었으므로 오늘 곡선의 s(n - dt)로 평가한다.
+  r_t = P(s_t(n - dt), n - dt) / P(s_{t-1}(n), n) - 1
+  → 이자(시간 경과)·금리 변화·롤다운이 한 식에 모두 들어간다. s(n - dt)는 오늘 관측 현물금리의 만기 간 선형보간.
 
-손익 단위: bp. 각 다리의 금리 노출(DV01 가중)을 u_i로 두면 손익 ≈ Σ u_i × Δy_i 이므로,
+손익 단위: bp. 각 다리의 현물금리 노출(DV01 가중)을 u_i로 두면 손익 ≈ Σ u_i × Δs_i 이므로,
   스프레드 1bp 변화 = 손익 1bp가 되도록 정규화한다.
 
 미래 정보 차단
@@ -22,27 +23,27 @@ import pandas as pd
 from ns_model import ns_loadings, tenor_cols
 
 
-# ---------- 채권 수익률 ----------
-def par_price(coupon, y, n):
-    """반기 이표, 만기 n년 채권의 가격 (액면 1). coupon, y는 소수(0.03)."""
-    h = y / 2
-    disc = (1 + h) ** (-2 * n)
-    return np.where(np.abs(h) < 1e-9, coupon / 2 * 2 * n + 1, coupon / y * (1 - disc) + disc)
+# ---------- 무이표채 가격·수익률 ----------
+def zero_price(s, n):
+    """만기 n년 무이표채 가격 (액면 1). s는 반기 복리 현물금리(소수)."""
+    return (1 + np.asarray(s, float) / 2) ** (-2 * np.asarray(n, float))
 
 
-def mod_duration(y, n):
-    """액면채의 수정듀레이션 = (1/y)(1 - (1+y/2)^(-2n))."""
-    y = np.maximum(np.asarray(y, float), 1e-6)
-    return (1 / y) * (1 - (1 + y / 2) ** (-2 * n))
+def zero_duration(s, n):
+    """무이표채 수정듀레이션 = n / (1 + s/2)."""
+    return np.asarray(n, float) / (1 + np.asarray(s, float) / 2)
 
 
-def cm_returns(rates: pd.Series, n: float) -> pd.Series:
-    """만기 고정 n년 액면채의 일별 총수익률 (소수)."""
-    y = rates / 100
-    y0 = y.shift(1)
-    dt = rates.index.to_series().diff().dt.days / 365
-    price = par_price(y0.values, y.values, n)
-    return pd.Series(price - 1 + y0.values * dt.values, index=rates.index)
+def zero_returns(spot: pd.DataFrame, n: float) -> pd.Series:
+    """만기 고정 n년 무이표채를 매일 사서 다음 날 재평가한 일별 총수익률(소수)."""
+    tc = tenor_cols(spot)
+    tau = np.array(list(tc.values()))
+    S = spot[list(tc)].values / 100
+    dt = spot.index.to_series().diff().dt.days.fillna(0).values / 365
+    s_prev = np.r_[np.nan, S[:-1, list(tc.values()).index(n)]]
+    s_roll = np.array([np.interp(n - d, tau, row) for row, d in zip(S, dt)])
+    r = zero_price(s_roll, n - dt) / zero_price(s_prev, n) - 1
+    return pd.Series(r, index=spot.index)
 
 
 # ---------- 전략 정의 ----------
@@ -111,23 +112,9 @@ def positions(z: pd.Series, entry: float, exit_: float, allow: pd.Series | None 
 
 
 # ---------- 백테스트 ----------
-def rolldown_returns(rates: pd.DataFrame, n: float, index: pd.Index) -> pd.Series:
-    """롤다운 수익률(소수): 전일 관측 곡선(만기 사이 선형보간)이 그대로일 때 만기가 dt 줄며 생기는 금리 하락분 × 듀레이션."""
-    tc = tenor_cols(rates)
-    prev = rates[list(tc)].reindex(index).shift(1)
-    dt = (index.to_series().diff().dt.days / 365).fillna(0).values
-    tau = np.array(list(tc.values()))
-    out = np.zeros(len(index))
-    for i, (row, d) in enumerate(zip(prev.values, dt)):
-        ok = ~np.isnan(row)
-        if ok.sum() >= 2 and d > 0:
-            y_n = np.interp(n, tau[ok], row[ok])
-            out[i] = -mod_duration(y_n / 100, n) * (np.interp(n - d, tau[ok], row[ok]) - y_n) / 100
-    return pd.Series(out, index=index)
-
-
 def run(strategy: Strategy, rates: pd.DataFrame, window: int = 756, entry: float = 1.5,
-        exit_: float = 0.5, cost_bp: float = 0.5, vol_filter: str = "전체", rolldown: bool = True) -> dict:
+        exit_: float = 0.5, cost_bp: float = 0.5, vol_filter: str = "전체") -> dict:
+    """rates: 현물금리 패널(%). 다리마다 만기 고정 무이표채로 손익을 계산한다."""
     cols = {3: "KTB_3Y", 10: "KTB_10Y", 30: "KTB_30Y"}
     need = [cols[t] for t in strategy.legs]
     df = rates[need].dropna()
@@ -144,13 +131,10 @@ def run(strategy: Strategy, rates: pd.DataFrame, window: int = 756, entry: float
     # 다리별 손익: 노출 u를 명목 비중 w = -u/D로 바꿔 실제 채권 수익률로 계산
     leg_pnl = pd.DataFrame(index=df.index)
     expo = {t: (u.reindex(df.index) if isinstance(u, pd.Series) else u) for t, u in strategy.legs.items()}
+    zr = rates.loc[df.index]
     for t, u in expo.items():
-        y = df[cols[t]]
-        D = pd.Series(mod_duration(y / 100, t), index=df.index).shift(1)
-        r = cm_returns(y, t)
-        if rolldown:
-            r = r + rolldown_returns(rates, t, df.index)
-        leg_pnl[t] = -u / D * r * 1e4   # 노출 u → 명목 비중 -u/D, 손익 bp
+        D = pd.Series(zero_duration(df[cols[t]] / 100, t), index=df.index).shift(1)
+        leg_pnl[t] = -u / D * zero_returns(zr, t) * 1e4   # 노출 u → 명목 비중 -u/D, 손익 bp
     unit_pnl = leg_pnl.sum(axis=1)
 
     trades = held.diff().abs().fillna(held.abs())

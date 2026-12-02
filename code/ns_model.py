@@ -1,8 +1,9 @@
 """Nelson-Siegel(NS) / Nelson-Siegel-Svensson(NSS) 곡선 적합.
 
+입력: ECOS 지표금리(YTM)를 부트스트래핑한 현물금리 (par_to_spot), 7개 만기가 모두 있는 2016-10-11 이후.
 적합 방법: λ만 정하면 β는 OLS로 바로 풀린다.
 - 일별 패널(요인 시계열)은 λ를 하나로 고정한 NS로 적합한다 (Diebold-Li 방식, λ 근거는 아래 LAMBDA 주석).
-- 특정일 곡선 그림·종목 괴리 기준선에는 NSS(λ1·λ2 격자 탐색)를 쓴다.
+- 특정일 곡선 그림에는 NSS(λ1·λ2 격자 탐색)를 함께 그린다.
 
 실행: python ns_model.py   → data/processed/ns_factors.csv
 """
@@ -15,7 +16,8 @@ import pandas as pd
 
 from config import DATA_DIR, RAW_DIR
 
-TENORS = {"KTB_1Y": 1, "KTB_2Y": 2, "KTB_3Y": 3, "KTB_5Y": 5, "KTB_10Y": 10,
+# 2년물은 ECOS에 2021-03부터만 있어서 제외한다. 2016-10-11(50년물 시작)부터 7개 만기가 모두 있다.
+TENORS = {"KTB_1Y": 1, "KTB_3Y": 3, "KTB_5Y": 5, "KTB_10Y": 10,
           "KTB_20Y": 20, "KTB_30Y": 30, "KTB_50Y": 50}
 PROCESSED = DATA_DIR / "processed"
 PROCESSED.mkdir(parents=True, exist_ok=True)
@@ -67,11 +69,37 @@ def fit_nss(tau, y, grid1=np.linspace(0.3, 5.0, 24), grid2=np.linspace(5.0, 30.0
     return best
 
 
-# ---------- 데이터 ----------
-def load_rates() -> pd.DataFrame:
-    """ECOS 국고채 금리 패널(만기별 컬럼 + 기준금리). 영업일(3년물이 있는 날)만 남긴다."""
+# ---------- 데이터: YTM(액면금리) → 현물금리 ----------
+START = "2016-10-11"          # 50년물 첫 고시일. 이날부터 7개 만기(TENORS)가 모두 있다.
+
+
+def load_par(start: str = START) -> pd.DataFrame:
+    """ECOS 국고채 만기별 지표금리(YTM, 액면채 수익률). 7개 만기가 모두 있는 날만 남긴다."""
     df = pd.read_csv(RAW_DIR / "ecos_ktb_daily.csv", parse_dates=["date"], index_col="date")
-    return df[df["KTB_3Y"].notna()]
+    return df.loc[start:, list(TENORS)].dropna()
+
+
+def par_to_spot(par: pd.DataFrame) -> pd.DataFrame:
+    """부트스트래핑: 반기 이표 액면채 수익률 → 현물금리(반기 복리, %).
+    1) 만기 사이의 액면금리는 선형보간(1년 미만은 1년 값)으로 0.5년 간격 격자를 만든다.
+    2) 짧은 만기부터 '액면채 가격 = 1' 조건으로 할인계수를 차례로 구한다:
+       1 = c·Σ_{j<k} d_j + (1 + c)·d_k  →  d_k = (1 - c·Σ_{j<k} d_j) / (1 + c),  c = 액면금리/2
+    3) 현물금리 s_k = 2·(d_k^{-1/(2τ_k)} - 1)."""
+    tau = np.array(list(TENORS.values()), float)
+    grid = np.arange(0.5, tau.max() + 1e-9, 0.5)
+    Y = np.vstack([np.interp(grid, tau, row) for row in par[list(TENORS)].values / 100])
+    c, d, cum = Y / 2, np.empty_like(Y), np.zeros(len(Y))
+    for k in range(len(grid)):
+        d[:, k] = (1 - c[:, k] * cum) / (1 + c[:, k])
+        cum += d[:, k]
+    spot = 2 * (d ** (-1 / (2 * grid)) - 1) * 100
+    idx = [int(np.where(np.isclose(grid, t))[0][0]) for t in tau]
+    return pd.DataFrame(spot[:, idx], index=par.index, columns=list(TENORS))
+
+
+def load_rates() -> pd.DataFrame:
+    """분석에 쓰는 국고채 현물금리 패널 (2016-10-11~, 7개 만기)."""
+    return par_to_spot(load_par())
 
 
 def tenor_cols(df: pd.DataFrame) -> dict:
@@ -155,12 +183,12 @@ def lambda_by_date(index: pd.DatetimeIndex, by_year: pd.Series) -> pd.Series:
 # λ 선택 근거 (lambda_search.py: 방법 비교, lambda_inference.py: 구간 추정)
 # - SSE 최소 격자 탐색은 SSE가 λ에 대해 평평하고 봉우리가 둘이라 기간에 따라 1.45 ↔ 3.24로 뒤집힌다.
 # - 매일 λ를 추정하면 곡률 요인이 하루 평균 3%p씩 흔들려 해석이 불가능하다.
-# - 서로 독립적인 두 추정이 같은 구간을 가리킨다:
-#     · 횡단면 LOO 교차검증: λ=5.0, 연 단위 블록 부트스트랩 95% [3.0, 6.5], one-SE 범위 [3.25, 7.5]
-#     · 동적 NS 상태공간 최우추정(Diebold-Rudebusch-Aruoba 2006, 월말 2012-09~): λ̂=4.50, 우도비 95% [4.44, 4.75]
-#     · 시계열 전진 검증(매년 과거 자료로만 선택): 2023년 이후 4.75~5.0으로 수렴
-# → 최우추정값 λ=4.5 (교차검증 구간 안). 곡률 로딩 최대 만기 = 1.7933 × λ ≈ 8.1년.
-LAMBDA = 4.5
+# - 서로 독립적인 두 추정이 같은 구간을 가리킨다 (현물금리, 2016-10-11~):
+#     · 횡단면 LOO 교차검증: λ=5.25, 연 단위 블록 부트스트랩 95% [3.74, 6.75], one-SE 범위 [3.5, 7.5]
+#     · 동적 NS 상태공간 최우추정(Diebold-Rudebusch-Aruoba 2006, 월말 122개월): λ̂=5.00, 우도비 95% [4.65, 5.12]
+#     · 시계열 전진 검증(매년 과거 자료로만 선택): 2023년 이후 4.5~5.0
+# → 최우추정값 λ=5.0 (교차검증 구간 안). 곡률 로딩 최대 만기 = 1.7933 × λ ≈ 9.0년.
+LAMBDA = 5.0
 CURVATURE_PEAK_YEARS = 1.7933 * LAMBDA
 
 
