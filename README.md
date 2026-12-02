@@ -50,7 +50,11 @@ pip install -r requirements.txt
 streamlit run app.py
 ```
 
-데이터는 GitHub Actions가 매주 한국은행 ECOS API에서 자동으로 다시 받습니다. 직접 갱신하려면 `code/.env`에 `ECOS_API_KEY`를 저장한 뒤 `python ecos_rates.py && python ns_model.py`를 실행합니다.
+대시보드는 접속할 때마다 저장된 데이터 이후의 금리를 한국은행 ECOS API로 직접 조회해서 붙입니다(1시간마다 갱신, 상단의 「최신 금리 확인」으로 즉시 갱신).
+ECOS는 하루 한 번 마감 금리를 제공하므로, 장중 틱 단위가 아니라 일별 최신값 기준의 실시간입니다.
+키는 로컬에서는 `code/.env`, Streamlit Cloud에서는 앱 Settings → Secrets에 `ECOS_API_KEY = "..."`로 저장합니다. 키가 없거나 API 조회가 실패하면 저장된 데이터만으로 동작합니다.
+
+저장된 데이터는 GitHub Actions가 매주 다시 받습니다. 직접 갱신하려면 `python ecos_rates.py && python ns_model.py`를 실행합니다.
 
 ## 한계
 

@@ -1,10 +1,15 @@
-"""NSS Model을 활용한 KTB Trading Strategy 대시보드: ① NS/NSS 곡선 적합 ② 커브 전략 백테스트.
+"""NSS Model을 활용한 KTB Trading Strategy 대시보드: ① NS/NSS 곡선 적합 ② 커브 전략 백테스트 ③ 전략 설명.
 
-실행: streamlit run app.py   (사전 준비: python ecos_rates.py → python ns_model.py)
+실행: streamlit run app.py
+- 저장된 금리(data/raw/ecos_ktb_daily.csv) 뒤에, 접속할 때마다 ECOS API로 그 이후 금리를 받아 붙인다(1시간 캐시).
+- ECOS 키: 로컬은 code/.env, Streamlit Cloud는 앱 Settings → Secrets 에 ECOS_API_KEY = "..." 로 저장.
+  키가 없거나 API가 실패하면 저장된 데이터만으로 동작한다.
 """
 from __future__ import annotations
 
+import datetime as dt
 import json
+import os
 
 import numpy as np
 import pandas as pd
@@ -13,7 +18,9 @@ import streamlit as st
 
 import backtest as bt
 from config import RAW_DIR
-from ns_model import LAMBDA, PROCESSED, TENORS, curve, fit_ns, fit_nss, lambda_by_date, load_rates
+from ecos_rates import fetch_panel
+from ns_model import (LAMBDA, PROCESSED, TENORS, curve, fit_ns, fit_nss, fit_panel, lambda_by_date, load_rates,
+                      walkforward_lambda)
 from ns_model import _points as points
 
 st.set_page_config(page_title="NSS KTB Trading Strategy", page_icon="📈", layout="wide")
@@ -67,21 +74,63 @@ def _mtime(*paths) -> float:
     return sum(p.stat().st_mtime for p in paths if p.exists())
 
 
+KST = dt.timezone(dt.timedelta(hours=9))
+
+
+def _ecos_key() -> str:
+    """환경변수·code/.env(로컬) 또는 st.secrets(Streamlit Cloud)에서 ECOS 키를 읽는다. 없으면 빈 문자열."""
+    key = os.environ.get("ECOS_API_KEY", "")
+    if not key:
+        try:
+            key = st.secrets.get("ECOS_API_KEY", "")
+        except Exception:      # 로컬에 secrets 파일이 없는 경우
+            key = ""
+    return key.strip()
+
+
 @st.cache_data
-def _load(_stamp: float):
-    rates = load_rates()
-    fac = pd.read_csv(PROCESSED / "ns_factors.csv", parse_dates=["date"], index_col="date")
-    lam_year = pd.read_csv(PROCESSED / "lambda_by_year.csv", index_col="year")["lam"]
-    return rates, fac, lam_year
+def _load_saved(_stamp: float):
+    return load_rates(), pd.read_csv(PROCESSED / "lambda_by_year.csv", index_col="year")["lam"]
 
 
-rates, fac, lam_year = _load(_mtime(RAW_DIR / "ecos_ktb_daily.csv", PROCESSED / "ns_factors.csv",
-                                    PROCESSED / "lambda_by_year.csv"))
+@st.cache_data(ttl=3600, show_spinner="ECOS API에서 최신 금리를 확인하는 중…")
+def _fetch_new(after: str):
+    """저장된 마지막 날짜 이후의 금리를 ECOS API로 받는다. 1시간 동안 캐시."""
+    key = _ecos_key()
+    checked = dt.datetime.now(KST)
+    if not key:
+        return pd.DataFrame(), checked, "API 키가 없어 저장된 데이터를 사용함"
+    try:
+        start = (pd.Timestamp(after) + pd.Timedelta(days=1)).strftime("%Y%m%d")
+        new = fetch_panel(key, start, checked.strftime("%Y%m%d"))
+        return new[new["KTB_3Y"].notna()] if len(new) else new, checked, ""
+    except Exception as e:     # API 장애 시에도 대시보드는 저장된 데이터로 동작
+        return pd.DataFrame(), checked, f"ECOS API 조회 실패로 저장된 데이터를 사용함 ({type(e).__name__})"
+
+
+@st.cache_data
+def _model(rates_: pd.DataFrame, lam_saved: pd.Series):
+    """곡선 요인과 연도별 λ. 새 연도가 생겼는데 저장된 λ가 없으면 다시 계산한다."""
+    lam_year_ = lam_saved if rates_.index.year.max() in lam_saved.index else walkforward_lambda(rates_)
+    return fit_panel(rates_, LAMBDA), lam_year_
+
+
+saved, lam_saved = _load_saved(_mtime(RAW_DIR / "ecos_ktb_daily.csv", PROCESSED / "lambda_by_year.csv"))
+new_rows, checked_at, live_msg = _fetch_new(f"{saved.index[-1]:%Y-%m-%d}")
+rates = pd.concat([saved, new_rows.reindex(columns=saved.columns)]).sort_index() if len(new_rows) else saved
+rates = rates[~rates.index.duplicated(keep="last")]
+fac, lam_year = _model(rates, lam_saved)
 last = rates.index[-1]
 
-st.markdown(f"**📈 NSS Model을 활용한 KTB Trading Strategy** &nbsp; "
-            f"<span style='color:#888;font-size:0.8rem'>국고채 금리는 한국은행 ECOS 자료이며 최종 기준일은 "
-            f"{last:%Y-%m-%d}임</span>", unsafe_allow_html=True)
+h1, h2 = st.columns([6, 1])
+h1.markdown(f"**📈 NSS Model을 활용한 KTB Trading Strategy** &nbsp; "
+            f"<span style='color:#888;font-size:0.8rem'>국고채 금리: 한국은행 ECOS API · 최종 기준일 {last:%Y-%m-%d} · "
+            f"API 확인 {checked_at:%m-%d %H:%M}(KST, 1시간마다 갱신)"
+            f"{' · 신규 ' + str(len(new_rows)) + '일 반영' if len(new_rows) else ''}"
+            f"{' · ' + live_msg if live_msg else ''}</span>", unsafe_allow_html=True)
+if h2.button("최신 금리 확인", use_container_width=True, type="tertiary"):
+    _fetch_new.clear()
+    st.rerun()
 tab1, tab2, tab3 = st.tabs(["① NSS 곡선 적합", "② 전략 백테스트", "③ 전략 설명"])
 
 
@@ -142,7 +191,7 @@ with tab1:
         f3.add_trace(go.Scatter(x=fac.index, y=-fac["beta1"], name="−β1 기울기"))
         f3.add_trace(go.Scatter(x=fac.index, y=fac["beta2"], name="β2 곡률"))
         f3.add_vline(x=day, line_dash="dot", line_color="#999")
-        st.plotly_chart(tight(f3, 205), width="stretch")
+        st.plotly_chart(tight(f3, 190), width="stretch")
     with h2, section(f"λ 선택 근거 (사용 λ={LAMBDA}, 점선)"):
         jsp = PROCESSED / "lambda_inference.json"
         if jsp.exists():
@@ -158,7 +207,7 @@ with tab1:
             fl.add_vline(x=LAMBDA, line_dash="dash", line_color="#333")
             fl.update_layout(yaxis=dict(range=[8, 25]), yaxis2=dict(overlaying="y", side="right", showgrid=False, range=[0, 40]))
             fl.update_xaxes(title_text="λ (년)", range=[0.5, 12])
-            st.plotly_chart(tight(fl, 172), width="stretch")
+            st.plotly_chart(tight(fl, 150), width="stretch")
             st.caption(lines(f"파란띠: 교차검증 λ의 95% 신뢰구간 {inf['cv']['boot_95']}",
                              f"주황띠: 상태공간 최우추정 λ의 95% 신뢰구간 {[round(v, 2) for v in inf['dns_mle']['lr_95']]}",
                              r"\*주황띠는 모형 가정을 전제로 하므로 실제 불확실성은 파란 띠에 더 가까움"))

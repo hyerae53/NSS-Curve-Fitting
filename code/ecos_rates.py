@@ -65,23 +65,24 @@ def fetch_series(key: str, stat: str, item: str, start: str, end: str,
     return s.sort_index()
 
 
+def fetch_panel(key: str, start: str, end: str) -> pd.DataFrame:
+    """기간 내 국고채 만기별 금리 + 기준금리 패널 (date × 컬럼). 결측은 채우지 않는다."""
+    cols = {name: fetch_series(key, "817Y002", item, start, end) for item, name in KTB_ITEMS.items()}
+    stat, item, name = BASE_RATE
+    cols[name] = fetch_series(key, stat, item, start, end)
+    df = pd.DataFrame(cols)
+    df.index.name = "date"
+    return df
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--start", default="20000101")
     ap.add_argument("--end", default=dt.date.today().strftime("%Y%m%d"))
     args = ap.parse_args()
 
-    key = get_key("ECOS_API_KEY")
-    cols = {}
-    for item, name in KTB_ITEMS.items():
-        cols[name] = fetch_series(key, "817Y002", item, args.start, args.end)
-        print(f"{name}: {len(cols[name])}건")
-    stat, item, name = BASE_RATE
-    cols[name] = fetch_series(key, stat, item, args.start, args.end)
-    print(f"{name}: {len(cols[name])}건")
-
-    df = pd.DataFrame(cols)  # 결측은 채우지 않는다
-    df.index.name = "date"
+    df = fetch_panel(get_key("ECOS_API_KEY"), args.start, args.end)
+    print({c: int(df[c].notna().sum()) for c in df})
     out = RAW_DIR / "ecos_ktb_daily.csv"
     df.to_csv(out, encoding="utf-8-sig")
     print(f"저장: {out}  ({df.index.min():%Y-%m-%d} ~ {df.index.max():%Y-%m-%d}, {len(df)}일)")
