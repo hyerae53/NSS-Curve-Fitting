@@ -68,15 +68,9 @@ def fit_nss(tau, y, grid1=np.linspace(0.3, 5.0, 24), grid2=np.linspace(5.0, 30.0
 
 
 # ---------- 데이터 ----------
-SOURCES = {"ecos": "ecos_ktb_daily.csv",      # 최종호가수익률 (ECOS)
-           "kofia": "kofia_ktb_daily.csv"}    # 평가사 시가평가수익률 (금융투자협회, kofia_curve.py로 생성)
-
-
-def load_rates(source: str = "ecos") -> pd.DataFrame:
-    """국고채 금리 패널. 영업일(3년물이 있는 날)만 남긴다."""
-    df = pd.read_csv(RAW_DIR / SOURCES[source], parse_dates=["date"], index_col="date")
-    keep = [c for c in df.columns if c.startswith("KTB_")] + (["BASE_RATE"] if "BASE_RATE" in df else [])
-    df = df[keep]
+def load_rates() -> pd.DataFrame:
+    """ECOS 국고채 금리 패널(만기별 컬럼 + 기준금리). 영업일(3년물이 있는 날)만 남긴다."""
+    df = pd.read_csv(RAW_DIR / "ecos_ktb_daily.csv", parse_dates=["date"], index_col="date")
     return df[df["KTB_3Y"].notna()]
 
 
@@ -119,6 +113,45 @@ def fit_panel(rates: pd.DataFrame, lam: float, min_points: int = 4) -> pd.DataFr
     return pd.concat(out).sort_index().rename_axis("date")
 
 
+LAMBDA_GRID = np.round(np.arange(0.5, 12.01, 0.25), 2)
+
+
+def cv_matrix(rates: pd.DataFrame, grid=LAMBDA_GRID, min_points: int = 6, interior_only: bool = False):
+    """일별 × λ 의 leave-one-out 제곱오차 합과 평가한 점 개수. OLS라 LOO 잔차는 e/(1-h)로 바로 구한다."""
+    sse_cols, n_rows = [], []
+    for t, Y in _groups(rates, min_points):
+        Yv = Y.values.T
+        keep = np.ones(len(t), bool)
+        if interior_only:
+            keep[[0, -1]] = False                 # 최단·최장 만기는 외삽이라 평가에서 제외
+        cols = []
+        for lam in grid:
+            X = ns_loadings(t, lam)
+            A = np.linalg.inv(X.T @ X)
+            E = Yv - X @ (A @ X.T @ Yv)
+            h = np.clip(np.einsum("ij,jk,ik->i", X, A, X), 0, 0.999)
+            cols.append(((E / (1 - h)[:, None])[keep] ** 2).sum(0))
+        sse_cols.append(pd.DataFrame(np.column_stack(cols), index=Y.index, columns=grid))
+        n_rows.append(pd.Series(keep.sum(), index=Y.index))
+    return pd.concat(sse_cols).sort_index(), pd.concat(n_rows).sort_index()
+
+
+def walkforward_lambda(rates: pd.DataFrame, grid=LAMBDA_GRID, min_points: int = 6) -> pd.Series:
+    """연도별 λ: 그해 1월 1일 이전 자료만으로 교차검증 오차가 최소인 λ (백테스트에서 미래 정보를 쓰지 않기 위함).
+    이전 자료가 없는 해는 NaN."""
+    sse, n = cv_matrix(rates, grid, min_points)
+    yr_sse, yr_n = sse.groupby(sse.index.year).sum(), n.groupby(n.index.year).sum()
+    out = {}
+    for y in range(rates.index.year.min(), rates.index.year.max() + 1):
+        past = yr_sse.index < y
+        out[y] = float(grid[np.argmin(yr_sse[past].sum().values / yr_n[past].sum())]) if past.any() else np.nan
+    return pd.Series(out, name="lam").rename_axis("year")
+
+
+def lambda_by_date(index: pd.DatetimeIndex, by_year: pd.Series) -> pd.Series:
+    return pd.Series(by_year.reindex(index.year).values, index=index)
+
+
 # λ 선택 근거 (lambda_search.py: 방법 비교, lambda_inference.py: 구간 추정)
 # - SSE 최소 격자 탐색은 SSE가 λ에 대해 평평하고 봉우리가 둘이라 기간에 따라 1.45 ↔ 3.24로 뒤집힌다.
 # - 매일 λ를 추정하면 곡률 요인이 하루 평균 3%p씩 흔들려 해석이 불가능하다.
@@ -132,12 +165,14 @@ CURVATURE_PEAK_YEARS = 1.7933 * LAMBDA
 
 
 def main() -> None:
-    panel = fit_panel(load_rates(), LAMBDA)
-    out = PROCESSED / "ns_factors.csv"
-    panel.to_csv(out)
-    (PROCESSED / "ns_lambda.txt").write_text(f"{LAMBDA}", encoding="utf-8")
+    rates = load_rates()
+    panel = fit_panel(rates, LAMBDA)
+    panel.to_csv(PROCESSED / "ns_factors.csv")
+    wf = walkforward_lambda(rates)
+    wf.to_csv(PROCESSED / "lambda_by_year.csv")
     print(f"λ = {LAMBDA:.2f}년 (곡률 최대 {CURVATURE_PEAK_YEARS:.1f}년), {len(panel)}일 적합, "
-          f"평균 RMSE {panel['rmse'].mean()*100:.1f}bp → {out}")
+          f"평균 RMSE {panel['rmse'].mean()*100:.1f}bp")
+    print("백테스트용 연도별 λ:", wf.dropna().round(2).to_dict())
 
 
 if __name__ == "__main__":

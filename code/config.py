@@ -1,7 +1,7 @@
 """공통 설정: API 키와 저장 경로.
 
 API 키는 코드에 직접 쓰지 않는다. 아래 둘 중 한 곳에 넣는다.
-  1) 환경변수 ECOS_API_KEY, DATAGO_API_KEY(공공데이터포털)
+  1) 환경변수 ECOS_API_KEY
   2) code/.env 파일 (한 줄에 하나, 예: ECOS_API_KEY=abcd1234)
 """
 from __future__ import annotations

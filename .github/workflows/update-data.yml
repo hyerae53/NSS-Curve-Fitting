@@ -1,0 +1,37 @@
+name: update-data
+
+# 매주 월요일 09:00(KST) ECOS API로 금리를 다시 받고, NS 요인·연도별 λ·README 결과를 갱신한다.
+# 저장소 Settings → Secrets and variables → Actions 에 ECOS_API_KEY 가 있어야 한다.
+on:
+  schedule:
+    - cron: "0 0 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: sudo apt-get install -y fonts-nanum && rm -rf ~/.cache/matplotlib
+      - run: pip install -r code/requirements.txt matplotlib
+      - name: Collect and rebuild
+        working-directory: code
+        env:
+          ECOS_API_KEY: ${{ secrets.ECOS_API_KEY }}
+        run: |
+          python ecos_rates.py
+          python ns_model.py
+          python test_core.py
+          python make_figures.py
+      - name: Commit if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data README.md docs
+          git diff --cached --quiet || (git commit -m "데이터 자동 갱신 (ECOS)" && git push)

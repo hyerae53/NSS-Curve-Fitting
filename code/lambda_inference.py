@@ -25,31 +25,12 @@ import numpy as np
 import pandas as pd
 from scipy.optimize import minimize
 
-from ns_model import PROCESSED, TENORS, _groups, load_rates, ns_loadings
+from ns_model import PROCESSED, TENORS, cv_matrix, load_rates, ns_loadings
 
-GRID = np.round(np.arange(0.5, 12.01, 0.25), 2)
 SEED = 7
 
 
-# ---------- A. 횡단면 교차검증 ----------
-def cv_matrix(rates: pd.DataFrame, grid=GRID, min_points: int = 6, interior_only: bool = False):
-    """일별 × λ 의 LOO 제곱오차 합과 평가한 점 개수."""
-    sse_cols, n_rows = [], []
-    for t, Y in _groups(rates, min_points):
-        Yv = Y.values.T
-        keep = np.ones(len(t), bool)
-        if interior_only:
-            keep[[0, -1]] = False                 # 최단·최장 만기는 외삽이라 평가에서 제외
-        cols = []
-        for lam in grid:
-            X = ns_loadings(t, lam)
-            A = np.linalg.inv(X.T @ X)
-            E = Yv - X @ (A @ X.T @ Yv)
-            h = np.clip(np.einsum("ij,jk,ik->i", X, A, X), 0, 0.999)
-            cols.append(((E / (1 - h)[:, None])[keep] ** 2).sum(0))
-        sse_cols.append(pd.DataFrame(np.column_stack(cols), index=Y.index, columns=grid))
-        n_rows.append(pd.Series(keep.sum(), index=Y.index))
-    return pd.concat(sse_cols).sort_index(), pd.concat(n_rows).sort_index()
+# ---------- A. 횡단면 교차검증 (cv_matrix는 ns_model에 있음) ----------
 
 
 def cv_rmse(sse: pd.DataFrame, n: pd.Series) -> pd.Series:
@@ -104,7 +85,11 @@ DNS_TENORS = ["KTB_1Y", "KTB_3Y", "KTB_5Y", "KTB_10Y", "KTB_20Y", "KTB_30Y"]
 
 
 def monthly_panel(rates: pd.DataFrame) -> pd.DataFrame:
-    m = rates[DNS_TENORS].dropna().resample("ME").last().dropna()
+    d = rates[DNS_TENORS].dropna()
+    m = d.resample("ME").last().dropna()
+    # 마지막 달이 아직 끝나지 않았으면(마지막 관측일이 그달 마지막 영업일 전) 제외한다
+    if d.index[-1] < pd.offsets.BMonthEnd().rollforward(d.index[-1]):
+        m = m.iloc[:-1]
     return m
 
 
@@ -190,7 +175,7 @@ def main() -> None:
     boot_i = bootstrap_argmin(sse_i, n_i)
     best, lo1se, hi1se = one_se_range(sse, n)
     wf = walk_forward(sse, n)
-    wf.to_csv(PROCESSED / "lambda_walkforward.csv", encoding="utf-8-sig")
+    wf.to_csv(PROCESSED / "lambda_walkforward_eval.csv", encoding="utf-8-sig")
 
     prof = profile_likelihood(rates)
     prof.to_csv(PROCESSED / "lambda_profile_lik.csv")

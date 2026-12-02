@@ -2,14 +2,15 @@
 
 수익률 근사: 만기 고정(constant maturity) 액면채를 매일 사서 다음 날 재평가
   r_t = P(쿠폰=y_{t-1}, 금리=y_t, 만기 n) - 1 + y_{t-1} × 경과일/365
-      + 롤다운(선택): -D × [y_NS(n - dt) - y_NS(n)]  (전일 NS 곡선 기준)
+      + 롤다운: -D × [y(n - dt) - y(n)]  (전일 관측 금리의 선형보간, λ와 무관)
 
 손익 단위: bp. 각 다리의 금리 노출(DV01 가중)을 u_i로 두면 손익 ≈ Σ u_i × Δy_i 이므로,
   스프레드 1bp 변화 = 손익 1bp가 되도록 정규화한다.
 
-신호: 스프레드(또는 NS 요인)의 rolling z-score (과거 데이터만 사용).
-  평균회귀 규칙: z > +진입 → 스프레드 하락에 베팅, z < -진입 → 상승에 베팅, |z| < 청산 → 청산.
-  신호는 t일 종가로 계산하고 t+1일부터 포지션 보유 (미래 정보 차단).
+미래 정보 차단
+  - 신호: 금리 스프레드의 rolling z-score. 이동창이 꽉 찬 뒤부터, 과거 데이터만 사용.
+  - t일 신호 → t+1일 보유.
+  - 버터플라이 날개 비중의 λ는 연도별 walk-forward λ(그해 이전 자료로만 고른 값).
 """
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
-from ns_model import ns_loadings
+from ns_model import ns_loadings, tenor_cols
 
 
 # ---------- 채권 수익률 ----------
@@ -52,36 +53,39 @@ class Strategy:
     spread: pd.Series     # 신호에 쓸 스프레드(bp)
 
 
-def steepener(rates: pd.DataFrame, factors: pd.DataFrame | None = None, use_ns: bool = False) -> Strategy:
+def steepener(rates: pd.DataFrame) -> Strategy:
     """스프레드 = 10Y - 3Y. 상승 베팅 = 3Y 매수, 10Y 매도 (DV01 중립 = NS 수준 요인 중립)."""
-    s = (rates["KTB_10Y"] - rates["KTB_3Y"]) * 100
-    if use_ns and factors is not None:
-        s = -factors["beta1"].reindex(rates.index) * 100   # 장기 - 초단기
-    return Strategy("스티프너 (3Y-10Y)", {3: -1.0, 10: 1.0}, s.rename("signal"))
+    return Strategy("스티프너 (3Y-10Y)", {3: -1.0, 10: 1.0},
+                    ((rates["KTB_10Y"] - rates["KTB_3Y"]) * 100).rename("signal"))
 
 
-def butterfly(rates: pd.DataFrame, lam: float, factors: pd.DataFrame | None = None,
-              use_ns: bool = False, slope_neutral: bool = True) -> Strategy:
+def wing_weights(lam: float) -> tuple[float, float]:
+    """10Y 노출 2일 때 NS 수준·기울기 요인 노출이 0이 되는 3Y·30Y 노출."""
+    L = ns_loadings([3, 10, 30], lam)              # 행: 만기, 열: [수준, 기울기, 곡률]
+    A = np.array([[1, 1], [L[0, 1], L[2, 1]]])
+    return tuple(np.linalg.solve(A, np.array([-2.0, -2.0 * L[1, 1]])))
+
+
+def butterfly(rates: pd.DataFrame, lam: pd.Series | None = None) -> Strategy:
     """BF = 2×10Y - 3Y - 30Y. 상승 베팅 = 10Y 매도, 3Y·30Y 매수.
-    slope_neutral이면 날개 비중을 NS 수준·기울기 요인 노출이 모두 0이 되도록 정한다
-    (PCA 요인 중립 헤지를 NS 요인으로 바꾼 것)."""
-    s = (2 * rates["KTB_10Y"] - rates["KTB_3Y"] - rates["KTB_30Y"]) * 100
-    if use_ns and factors is not None:
-        s = factors["beta2"].reindex(rates.index) * 100
-    if slope_neutral:
-        L = ns_loadings([3, 10, 30], lam)          # 행: 만기, 열: [수준, 기울기, 곡률]
-        A = np.array([[1, 1], [L[0, 1], L[2, 1]]])
-        b = np.array([-2.0, -2.0 * L[1, 1]])
-        u3, u30 = np.linalg.solve(A, b)
-    else:
-        u3, u30 = -1.0, -1.0
-    return Strategy("버터플라이 (3Y-10Y-30Y)", {3: u3, 10: 2.0, 30: u30}, s.rename("signal"))
+    lam(날짜별 walk-forward λ)을 주면 날개 비중을 NS 수준·기울기 요인 중립으로(PCA 요인 중립 헤지의 NS 버전),
+    없거나 그 날 λ가 없으면 DV01 1:2:1."""
+    s = ((2 * rates["KTB_10Y"] - rates["KTB_3Y"] - rates["KTB_30Y"]) * 100).rename("signal")
+    u3 = pd.Series(-1.0, index=rates.index)
+    u30 = u3.copy()
+    if lam is not None:
+        lam = lam.reindex(rates.index)
+        for l in lam.dropna().unique():
+            a, b = wing_weights(l)
+            u3[lam == l], u30[lam == l] = a, b
+    return Strategy("버터플라이 (3Y-10Y-30Y)", {3: u3, 10: 2.0, 30: u30}, s)
 
 
 # ---------- 신호와 포지션 ----------
 def zscore(s: pd.Series, window: int) -> pd.Series:
-    m = s.rolling(window, min_periods=window // 2).mean().shift(1)
-    sd = s.rolling(window, min_periods=window // 2).std().shift(1)
+    """전일까지 window일의 평균·표준편차로 표준화. 이동창이 꽉 차기 전에는 NaN."""
+    m = s.rolling(window).mean().shift(1)
+    sd = s.rolling(window).std().shift(1)
     return (s - m) / sd
 
 
@@ -107,20 +111,23 @@ def positions(z: pd.Series, entry: float, exit_: float, allow: pd.Series | None 
 
 
 # ---------- 백테스트 ----------
-def rolldown_returns(factors: pd.DataFrame, lam: float, n: float, index: pd.Index) -> pd.Series:
-    """롤다운 수익률(소수): 전일 NS 곡선이 그대로일 때 만기가 dt만큼 짧아지며 생기는 금리 하락분 × 듀레이션."""
-    B = factors[["beta0", "beta1", "beta2"]].reindex(index).shift(1).values
+def rolldown_returns(rates: pd.DataFrame, n: float, index: pd.Index) -> pd.Series:
+    """롤다운 수익률(소수): 전일 관측 곡선(만기 사이 선형보간)이 그대로일 때 만기가 dt 줄며 생기는 금리 하락분 × 듀레이션."""
+    tc = tenor_cols(rates)
+    prev = rates[list(tc)].reindex(index).shift(1)
     dt = (index.to_series().diff().dt.days / 365).fillna(0).values
-    y_n = B @ ns_loadings([n], lam)[0]
-    y_short = (ns_loadings(n - dt, lam) * B).sum(axis=1)
-    D = mod_duration(y_n / 100, n)
-    return pd.Series(np.nan_to_num(-D * (y_short - y_n) / 100), index=index)
+    tau = np.array(list(tc.values()))
+    out = np.zeros(len(index))
+    for i, (row, d) in enumerate(zip(prev.values, dt)):
+        ok = ~np.isnan(row)
+        if ok.sum() >= 2 and d > 0:
+            y_n = np.interp(n, tau[ok], row[ok])
+            out[i] = -mod_duration(y_n / 100, n) * (np.interp(n - d, tau[ok], row[ok]) - y_n) / 100
+    return pd.Series(out, index=index)
 
 
 def run(strategy: Strategy, rates: pd.DataFrame, window: int = 756, entry: float = 1.5,
-        exit_: float = 0.5, cost_bp: float = 0.5, vol_filter: str = "전체",
-        factors: pd.DataFrame | None = None, lam: float | None = None) -> dict:
-    """factors와 lam을 주면 롤다운까지 반영한다."""
+        exit_: float = 0.5, cost_bp: float = 0.5, vol_filter: str = "전체", rolldown: bool = True) -> dict:
     cols = {3: "KTB_3Y", 10: "KTB_10Y", 30: "KTB_30Y"}
     need = [cols[t] for t in strategy.legs]
     df = rates[need].dropna()
@@ -136,18 +143,21 @@ def run(strategy: Strategy, rates: pd.DataFrame, window: int = 756, entry: float
 
     # 다리별 손익: 노출 u를 명목 비중 w = -u/D로 바꿔 실제 채권 수익률로 계산
     leg_pnl = pd.DataFrame(index=df.index)
-    for t, u in strategy.legs.items():
+    expo = {t: (u.reindex(df.index) if isinstance(u, pd.Series) else u) for t, u in strategy.legs.items()}
+    for t, u in expo.items():
         y = df[cols[t]]
         D = pd.Series(mod_duration(y / 100, t), index=df.index).shift(1)
-        w = -u / D
         r = cm_returns(y, t)
-        if factors is not None and lam is not None:
-            r = r + rolldown_returns(factors, lam, t, df.index)
-        leg_pnl[t] = w * r * 1e4   # bp
+        if rolldown:
+            r = r + rolldown_returns(rates, t, df.index)
+        leg_pnl[t] = -u / D * r * 1e4   # 노출 u → 명목 비중 -u/D, 손익 bp
     unit_pnl = leg_pnl.sum(axis=1)
 
     trades = held.diff().abs().fillna(held.abs())
-    cost = trades * cost_bp * sum(abs(u) for u in strategy.legs.values())
+    cost = trades * cost_bp * sum(abs(u) for u in expo.values())
+    # 보유 중 날개 비중이 바뀌면(연도별 λ 갱신) 바뀐 만큼 재조정 비용
+    rebal = sum(u.diff().abs().fillna(0) for u in expo.values() if isinstance(u, pd.Series))
+    cost = cost + held.abs() * cost_bp * rebal
     pnl = (held * unit_pnl - cost).fillna(0)
 
     return {"pnl": pnl, "z": z, "signal": sig, "pos": held, "metrics": metrics(pnl, held),
