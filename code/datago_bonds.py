@@ -1,4 +1,4 @@
-"""공공데이터포털: 금융위원회_채권시세정보로 국고채 종목별 일별 시세 수집 (KRX Open API 대체).
+"""공공데이터포털: 금융위원회_채권시세정보로 국고채 종목별 일별 시세 수집.
 
 출처: https://www.data.go.kr/data/15094784/openapi.do
   - 국채전문유통·일반채권·소액채권시장 시세 (KRX 원천과 같은 데이터)
@@ -15,13 +15,27 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import re
 import time
 
 import pandas as pd
 import requests
 
 from config import RAW_DIR, get_key
-from krx_bonds import parse_ktb_name
+
+# 국고03000-2409(14-5): 쿠폰 3.000%, 2024년 9월 만기, 2014년 5회차. 옛 종목은 쿠폰 4자리(국고0500-1103 → 5.00%)
+NAME_RE = re.compile(r"국고(\d{4,5})-(\d{2})(\d{2})\((\d{2})-(\d{1,2})\)")
+
+
+def parse_ktb_name(name: str) -> dict | None:
+    """국고채 이표채 종목명 → 쿠폰(%)·만기일. 국고채 만기일은 3·6·9·12월 10일. 원금·이자 분리채는 None."""
+    m = NAME_RE.search(name or "")
+    if not m:
+        return None
+    c, yy, mm, iy, no = m.groups()
+    return {"coupon": int(c) / (1000 if len(c) == 5 else 100),
+            "maturity": dt.date(2000 + int(yy), int(mm), 10), "issue": f"{iy}-{no}"}
+
 
 URL = "https://apis.data.go.kr/1160100/GetBondSecuritiesInfoService_V2/getBondPriceInfo_V2"
 

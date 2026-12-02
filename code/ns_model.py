@@ -1,9 +1,8 @@
 """Nelson-Siegel(NS) / Nelson-Siegel-Svensson(NSS) 곡선 적합.
 
-적합 방법: λ만 정하면 β는 OLS로 바로 풀린다 → λ는 격자 탐색, β는 최소제곱.
-- 일별 패널(요인 시계열)은 λ를 전 기간 하나로 고정한 NS로 적합한다 (Diebold-Li 방식).
-  만기 점이 7~8개뿐이라 매일 λ까지 추정하면 요인이 하루 단위로 튄다.
-- 특정일 곡선 그림에는 NS(λ 자유)와 NSS를 함께 보여준다.
+적합 방법: λ만 정하면 β는 OLS로 바로 풀린다.
+- 일별 패널(요인 시계열)은 λ를 하나로 고정한 NS로 적합한다 (Diebold-Li 방식, λ 근거는 아래 LAMBDA 주석).
+- 특정일 곡선 그림·종목 괴리 기준선에는 NSS(λ1·λ2 격자 탐색)를 쓴다.
 
 실행: python ns_model.py   → data/processed/ns_factors.csv
 """
@@ -51,15 +50,9 @@ def _ols(X, y):
     return beta, float(np.sqrt(np.mean(resid ** 2)))
 
 
-def fit_ns(tau, y, lam: float | None = None, grid=np.linspace(0.3, 6.0, 58)) -> dict:
-    """lam을 주면 고정, 없으면 격자 탐색으로 RMSE 최소인 λ를 고른다."""
-    tau, y = np.asarray(tau, float), np.asarray(y, float)
-    best = None
-    for l in ([lam] if lam else grid):
-        beta, rmse = _ols(ns_loadings(tau, l), y)
-        if best is None or rmse < best["rmse"]:
-            best = {"beta": beta, "lam1": float(l), "lam2": None, "rmse": rmse}
-    return best
+def fit_ns(tau, y, lam: float) -> dict:
+    beta, rmse = _ols(ns_loadings(np.asarray(tau, float), lam), np.asarray(y, float))
+    return {"beta": beta, "lam1": float(lam), "lam2": None, "rmse": rmse}
 
 
 def fit_nss(tau, y, grid1=np.linspace(0.3, 5.0, 24), grid2=np.linspace(5.0, 30.0, 26)) -> dict:
@@ -114,34 +107,15 @@ def _groups(rates: pd.DataFrame, min_points: int):
             yield np.array([tc[c] for c in use], float), rates.loc[idx, use]
 
 
-def choose_fixed_lambda(rates: pd.DataFrame, grid=np.linspace(0.3, 6.0, 58), min_points: int = 6) -> float:
-    """만기 점이 충분한 날들의 SSE 합이 최소가 되는 λ 하나."""
-    groups = list(_groups(rates, min_points))
-    if not groups:
-        groups = list(_groups(rates, 4))
-    sse = []
-    for l in grid:
-        total = 0.0
-        for t, Y in groups:
-            X = ns_loadings(t, l)
-            B = np.linalg.lstsq(X, Y.values.T, rcond=None)[0]
-            total += float(((Y.values.T - X @ B) ** 2).sum())
-        sse.append(total)
-    return float(grid[int(np.argmin(sse))])
-
-
-def fit_panel(rates: pd.DataFrame, lam, min_points: int = 4) -> pd.DataFrame:
-    """일별 NS 요인 패널. β0 수준, β1 기울기(음수=우상향), β2 곡률.
-    lam은 숫자(전 기간 하나) 또는 날짜별 λ Series(walk-forward)."""
-    lam_s = lam if isinstance(lam, pd.Series) else pd.Series(float(lam), index=rates.index)
+def fit_panel(rates: pd.DataFrame, lam: float, min_points: int = 4) -> pd.DataFrame:
+    """일별 NS 요인 패널. β0 수준, β1 기울기(음수=우상향), β2 곡률."""
     out = []
     for t, Y in _groups(rates, min_points):
-        for l, Yl in Y.groupby(lam_s.reindex(Y.index).values):
-            X = ns_loadings(t, l)
-            B = np.linalg.lstsq(X, Yl.values.T, rcond=None)[0]
-            rmse = np.sqrt(((Yl.values.T - X @ B) ** 2).mean(axis=0))
-            out.append(pd.DataFrame({"beta0": B[0], "beta1": B[1], "beta2": B[2], "rmse": rmse,
-                                     "n_points": len(t), "lam": l}, index=Yl.index))
+        X = ns_loadings(t, lam)
+        B = np.linalg.lstsq(X, Y.values.T, rcond=None)[0]
+        rmse = np.sqrt(((Y.values.T - X @ B) ** 2).mean(axis=0))
+        out.append(pd.DataFrame({"beta0": B[0], "beta1": B[1], "beta2": B[2], "rmse": rmse,
+                                 "n_points": len(t)}, index=Y.index))
     return pd.concat(out).sort_index().rename_axis("date")
 
 
@@ -158,16 +132,12 @@ CURVATURE_PEAK_YEARS = 1.7933 * LAMBDA
 
 
 def main() -> None:
-    rates = load_rates()
-    lam = LAMBDA
-    panel = fit_panel(rates, lam)
+    panel = fit_panel(load_rates(), LAMBDA)
     out = PROCESSED / "ns_factors.csv"
     panel.to_csv(out)
-    (PROCESSED / "ns_lambda.txt").write_text(f"{lam}", encoding="utf-8")
-    print(f"고정 λ = {lam:.2f}년 (곡률 최대 {CURVATURE_PEAK_YEARS:.1f}년),  {len(panel)}일 적합,  "
-          f"평균 RMSE {panel['rmse'].mean()*100:.1f}bp")
-    print(f"참고: 전 기간 SSE 최소 λ = {choose_fixed_lambda(rates):.2f}년 (식별이 약해 사용하지 않음)")
-    print(f"저장: {out}")
+    (PROCESSED / "ns_lambda.txt").write_text(f"{LAMBDA}", encoding="utf-8")
+    print(f"λ = {LAMBDA:.2f}년 (곡률 최대 {CURVATURE_PEAK_YEARS:.1f}년), {len(panel)}일 적합, "
+          f"평균 RMSE {panel['rmse'].mean()*100:.1f}bp → {out}")
 
 
 if __name__ == "__main__":

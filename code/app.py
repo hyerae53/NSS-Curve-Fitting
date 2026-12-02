@@ -16,6 +16,7 @@ import streamlit as st
 import backtest as bt
 from config import RAW_DIR
 from ns_model import PROCESSED, TENORS, curve, fit_nss, fit_ns, load_rates
+from ns_model import _points as points
 
 st.set_page_config(page_title="NSS KTB Trading Strategy", page_icon="📈", layout="wide")
 st.markdown("""
@@ -83,11 +84,6 @@ def get_issues():
 def nss_on(day, lam_key: float = 0.0):   # lam_key: λ가 바뀌면 캐시를 새로 계산
     t, y = points(rates.loc[day])
     return fit_nss(t, y) if len(t) >= 6 else fit_ns(t, y, LAM)
-
-
-def points(row):
-    obs = row[list(TENORS)].dropna()
-    return np.array([TENORS[c] for c in obs.index], float), obs.values.astype(float)
 
 
 def nearest(idx: pd.DatetimeIndex, d) -> pd.Timestamp:

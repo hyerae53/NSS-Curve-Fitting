@@ -112,9 +112,7 @@ def run(rates: pd.DataFrame, signal: str = "loo", quantile: float = 0.1, min_n: 
 
         dt = (g1["month_end"].iloc[0] - g0["month_end"].iloc[0]).days / 365
         # 다음 달 수익률: 관측되면 실제 금리, 없으면 ECOS 곡선 이동 + 현재 괴리 유지
-        ecos_shift = None
         def ret(name, r0):
-            nonlocal ecos_shift
             if name in g1.index:
                 y1 = g1.loc[name, "close_yield"]
             else:
