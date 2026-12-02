@@ -1,4 +1,4 @@
-"""KRW 금리 커브 모니터링 & 전략 백테스팅 대시보드.
+"""NSS Model을 활용한 KTB Trading Strategy 대시보드.
 
 실행: streamlit run app.py
 사전 준비: python ecos_rates.py → python ns_model.py (→ 선택: python datago_bonds.py)
@@ -14,7 +14,7 @@ import backtest as bt
 from config import RAW_DIR
 from ns_model import PROCESSED, TENORS, curve, fit_nss, fit_ns, load_rates
 
-st.set_page_config(page_title="KRW 금리 커브 대시보드", page_icon="📈", layout="wide")
+st.set_page_config(page_title="NSS KTB Trading Strategy", page_icon="📈", layout="wide")
 
 LABELS = {c: c.replace("KTB_", "") for c in TENORS}
 GRID = np.linspace(0.25, 50, 300)
@@ -58,41 +58,6 @@ st.caption(f"국고채 금리: 한국은행 ECOS (최종 {last:%Y-%m-%d}) · 곡
 tab1, tab2, tab3, tab4, tab5 = st.tabs(["커브 모니터링", "금리 환경", "전략 백테스트", "종목 괴리 (2020~)",
                                          "종목 롱숏 백테스트 (2020~)"])
 
-
-@st.cache_data(show_spinner="종목 롱숏 백테스트 계산 중…")
-def rv_run(signal, quantile, cost, min_value):
-    import rv_backtest as rv
-    snap = rv.load_snapshots(rates, min_value=min_value)
-    return rv.run(rates, signal=signal, quantile=quantile, cost_bp=cost, snap=snap)
-
-
-with tab5:
-    import rv_backtest as rv  # noqa: F401
-    c0, c1 = st.columns([1, 3])
-    with c0:
-        sig = st.radio("신호", ["loo", "z", "raw"], format_func=lambda s: {
-            "loo": "자기 종목 뺀 곡선 대비 괴리", "z": "종목별 과거 괴리 대비 z", "raw": "단순 괴리 (삼성 방식)"}[s])
-        q = st.select_slider("상·하위 비율", [0.1, 0.2, 0.3], 0.1, format_func=lambda x: f"{x:.0%}")
-        mv = st.select_slider("최소 거래대금", [0, 1e8, 1e9, 1e10], 1e8,
-                              format_func=lambda x: "제한 없음" if x == 0 else f"{x / 1e8:,.0f}억원")
-        cst = st.number_input("거래비용 (bp, 금리 기준)", 0.0, 5.0, 1.0, 0.5)
-    res5 = rv_run(sig, q, cst, mv)
-    with c1:
-        mt = res5["metrics"]
-        cols = st.columns(4)
-        for i, k in enumerate(["누적 수익률(%)", "IR", "t값", "MDD(%)"]):
-            cols[i].metric(k, mt[k])
-        m = res5["monthly"]
-        fig5 = go.Figure(go.Scatter(x=m.index, y=m["ret"].cumsum(), fill="tozeroy", name="누적 L/S 수익률(%)"))
-        fig5.update_layout(title="누적 L/S 수익률 (%, 비용 차감)", height=320, margin=dict(t=40))
-        st.plotly_chart(fig5, width="stretch")
-    st.warning("최소 거래대금 기준에 따라 결과가 크게 달라집니다 (제한 없음 IR≈1.75 → 1억 이상 ≈1.15 → 10억 이상 ≈0.24). "
-               "일반채권시장 소액 거래 가격의 잡음이 괴리와 평균회귀를 과장하기 때문이며, 실제 거래 가능한 수익은 훨씬 작다고 봐야 합니다.")
-    if res5["last_picks"]:
-        ym, lg, sh = res5["last_picks"]
-        st.caption(f"{ym} 말 선정 종목")
-        st.dataframe(pd.concat([lg, sh])[["side", "ttm_years", "coupon", "close_yield", "resid", "resid_loo", "resid_z", "dur"]]
-                     .round(3), width="stretch")
 
 # ---------- 1. 커브 모니터링 ----------
 with tab1:
@@ -271,3 +236,39 @@ with tab4:
                          .sort_values("괴리(bp)", ascending=False).round(3), width="stretch")
         else:
             st.info("이 날짜의 ECOS 금리가 없습니다.")
+
+# ---------- 5. 종목 롱숏 백테스트 (가장 무거워서 맨 마지막에 실행) ----------
+@st.cache_data(show_spinner="종목 롱숏 백테스트 계산 중…")
+def rv_run(signal, quantile, cost, min_value):
+    import rv_backtest as rv
+    snap = rv.load_snapshots(rates, min_value=min_value)
+    return rv.run(rates, signal=signal, quantile=quantile, cost_bp=cost, snap=snap)
+
+
+with tab5:
+    import rv_backtest as rv  # noqa: F401
+    c0, c1 = st.columns([1, 3])
+    with c0:
+        sig = st.radio("신호", ["loo", "z", "raw"], format_func=lambda s: {
+            "loo": "자기 종목 뺀 곡선 대비 괴리", "z": "종목별 과거 괴리 대비 z", "raw": "단순 괴리 (삼성 방식)"}[s])
+        q = st.select_slider("상·하위 비율", [0.1, 0.2, 0.3], 0.1, format_func=lambda x: f"{x:.0%}")
+        mv = st.select_slider("최소 거래대금", [0, 1e8, 1e9, 1e10], 1e8,
+                              format_func=lambda x: "제한 없음" if x == 0 else f"{x / 1e8:,.0f}억원")
+        cst = st.number_input("거래비용 (bp, 금리 기준)", 0.0, 5.0, 1.0, 0.5)
+    res5 = rv_run(sig, q, cst, mv)
+    with c1:
+        mt = res5["metrics"]
+        cols = st.columns(4)
+        for i, k in enumerate(["누적 수익률(%)", "IR", "t값", "MDD(%)"]):
+            cols[i].metric(k, mt[k])
+        m = res5["monthly"]
+        fig5 = go.Figure(go.Scatter(x=m.index, y=m["ret"].cumsum(), fill="tozeroy", name="누적 L/S 수익률(%)"))
+        fig5.update_layout(title="누적 L/S 수익률 (%, 비용 차감)", height=320, margin=dict(t=40))
+        st.plotly_chart(fig5, width="stretch")
+    st.warning("최소 거래대금 기준에 따라 결과가 크게 달라집니다 (제한 없음 IR≈1.75 → 1억 이상 ≈1.15 → 10억 이상 ≈0.24). "
+               "일반채권시장 소액 거래 가격의 잡음이 괴리와 평균회귀를 과장하기 때문이며, 실제 거래 가능한 수익은 훨씬 작다고 봐야 합니다.")
+    if res5["last_picks"]:
+        ym, lg, sh = res5["last_picks"]
+        st.caption(f"{ym} 말 선정 종목")
+        st.dataframe(pd.concat([lg, sh])[["side", "ttm_years", "coupon", "close_yield", "resid", "resid_loo", "resid_z", "dur"]]
+                     .round(3), width="stretch")
