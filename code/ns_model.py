@@ -9,6 +9,8 @@
 """
 from __future__ import annotations
 
+import re
+
 import numpy as np
 import pandas as pd
 
@@ -73,26 +75,43 @@ def fit_nss(tau, y, grid1=np.linspace(0.3, 5.0, 24), grid2=np.linspace(5.0, 30.0
 
 
 # ---------- 데이터 ----------
-def load_rates() -> pd.DataFrame:
-    """ECOS 원자료에서 국고채 금리만, 영업일(3년물이 있는 날)만 남긴다."""
-    df = pd.read_csv(RAW_DIR / "ecos_ktb_daily.csv", parse_dates=["date"], index_col="date")
-    df = df[df["KTB_3Y"].notna()]
-    return df
+SOURCES = {"ecos": "ecos_ktb_daily.csv",      # 최종호가수익률 (ECOS)
+           "kofia": "kofia_ktb_daily.csv"}    # 평가사 시가평가수익률 (금융투자협회, kofia_curve.py로 생성)
+
+
+def load_rates(source: str = "ecos") -> pd.DataFrame:
+    """국고채 금리 패널. 영업일(3년물이 있는 날)만 남긴다."""
+    df = pd.read_csv(RAW_DIR / SOURCES[source], parse_dates=["date"], index_col="date")
+    keep = [c for c in df.columns if c.startswith("KTB_")] + (["BASE_RATE"] if "BASE_RATE" in df else [])
+    df = df[keep]
+    return df[df["KTB_3Y"].notna()]
+
+
+def tenor_cols(df: pd.DataFrame) -> dict:
+    """'KTB_10Y', 'KTB_0.25Y' 같은 컬럼명 → 만기(년). 출처마다 만기 구성이 달라도 같은 코드로 적합한다."""
+    out = {}
+    for c in df.columns:
+        m = re.fullmatch(r"KTB_([\d.]+)Y", c)
+        if m:
+            out[c] = float(m.group(1))
+    return dict(sorted(out.items(), key=lambda kv: kv[1]))
 
 
 def _points(row: pd.Series):
-    obs = row[list(TENORS)].dropna()
-    return np.array([TENORS[c] for c in obs.index], float), obs.values.astype(float)
+    tc = tenor_cols(row.to_frame().T)
+    obs = row[list(tc)].dropna()
+    return np.array([tc[c] for c in obs.index], float), obs.values.astype(float)
 
 
 def _groups(rates: pd.DataFrame, min_points: int):
     """관측된 만기 조합이 같은 날끼리 묶는다 → 묶음마다 행렬 한 번으로 OLS (일별 루프보다 수백 배 빠름)."""
-    cols = list(TENORS)
+    tc = tenor_cols(rates)
+    cols = list(tc)
     mask = rates[cols].notna()
     for pattern, idx in mask.groupby(list(mask.columns)).groups.items():
         use = [c for c, ok in zip(cols, pattern) if ok]
         if len(use) >= min_points:
-            yield np.array([TENORS[c] for c in use], float), rates.loc[idx, use]
+            yield np.array([tc[c] for c in use], float), rates.loc[idx, use]
 
 
 def choose_fixed_lambda(rates: pd.DataFrame, grid=np.linspace(0.3, 6.0, 58), min_points: int = 6) -> float:
