@@ -33,46 +33,98 @@ st.markdown("""
   .stApp h1, .stApp h2, .stApp h3, .stApp [data-baseweb="tab"], .stApp [data-testid="stMarkdownContainer"] {
     font-family: Pretendard, 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif !important;
   }
-  .block-container {padding-top: 1.1rem; padding-bottom: 0.8rem; max-width: 100%;}
+  .stApp {background: #f4f6fb;}
+  .block-container {padding: 0.9rem 1.6rem 0.6rem 1.6rem; max-width: 100%;}
   header[data-testid="stHeader"] {height: 0; visibility: hidden;}
-  div[data-testid="stVerticalBlock"] {gap: 0.6rem;}                 /* 상자 사이 간격 */
-  div[data-testid="stHorizontalBlock"] {gap: 0.9rem; align-items: stretch;}
-  .stTabs [data-baseweb="tab-panel"] {padding-top: 0.7rem;}
-  label, .stMarkdown p, .stMarkdown li {font-size: 0.84rem !important; line-height: 1.55;}
-  div[data-testid="stCaptionContainer"] p {font-size: 0.76rem !important; margin: 0; color: #6b7280;}
-  div[data-testid="stVerticalBlockBorderWrapper"] {background: #ffffff; border-radius: 10px;}
-  .title {font-size: 1.05rem; font-weight: 700; color: #111827; margin: 0;}
-  .meta {font-size: 0.76rem; color: #6b7280; margin: 0.1rem 0 0 0;}
-  .sec {font-size: 0.88rem; font-weight: 600; color: #1f2d3d; margin: 0 0 0.35rem 0.05rem;}
+  div[data-testid="stVerticalBlock"] {gap: 0.65rem;}
+  div[data-testid="stHorizontalBlock"] {gap: 0.8rem; align-items: stretch;}
+  label, .stMarkdown p, .stMarkdown li {font-size: 0.84rem !important; line-height: 1.6; color: #334155;}
+  label p {font-size: 0.74rem !important; font-weight: 600 !important; color: #64748b !important; letter-spacing: 0.01em;}
+  div[data-testid="stCaptionContainer"] p {font-size: 0.74rem !important; margin: 0; color: #94a3b8; line-height: 1.55;}
+
+  /* 상단 배너 */
+  .st-key-hero {background: linear-gradient(120deg, #0f1f4b 0%, #1e3a8a 55%, #2563eb 100%); border-radius: 14px;
+         padding: 0.8rem 1.3rem; box-shadow: 0 6px 18px rgba(30,58,138,0.18);}
+  .st-key-hero .hero-t {font-size: 1.15rem !important; font-weight: 700; letter-spacing: -0.01em; margin: 0; color: #fff !important;}
+  .hero-t span {font-weight: 400; opacity: 0.7; font-size: 0.82rem; margin-left: 0.5rem;}
+  .chips {display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.45rem;}
+  .chip {font-size: 0.7rem; padding: 0.12rem 0.55rem; border-radius: 999px; background: rgba(255,255,255,0.14);
+         color: #e0e7ff; white-space: nowrap;}
+  .chip.live {background: rgba(16,185,129,0.25); color: #d1fae5;}
+  .chip.warn {background: rgba(245,158,11,0.25); color: #fef3c7;}
+  .chip.live::before {content: "●"; margin-right: 0.3rem; color: #34d399;}
+
+  /* 탭: 알약 모양 */
+  .stTabs [role="tablist"] {gap: 0.3rem; background: #e8ecf5; padding: 0.25rem; border-radius: 12px; width: fit-content;
+                            border: none !important; box-shadow: none !important;}
+  .stTabs [role="tab"] {height: 2rem; padding: 0 1.1rem; border-radius: 9px; border: none !important; background: transparent;}
+  .stTabs [role="tab"]::after, .stTabs [role="tab"]::before {display: none !important;}
+  .stTabs [role="tab"] p {font-size: 0.84rem !important; font-weight: 600; color: #64748b !important;}
+  .stTabs [role="tab"][aria-selected="true"] {background: #ffffff; box-shadow: 0 1px 4px rgba(15,23,42,0.12);}
+  .stTabs [role="tab"][aria-selected="true"] p {color: #1e3a8a !important;}
+  .stTabs [role="tabpanel"] {padding-top: 0.75rem;}
+
+  /* 카드 */
+  div[class*="st-key-card"] {background: #ffffff; border: 1px solid #e5e9f2 !important; border-radius: 14px !important;
+    box-shadow: 0 1px 3px rgba(15,23,42,0.05); padding: 0.8rem 1rem 0.6rem 1rem !important;}
+  .sec {font-size: 0.86rem; font-weight: 700; color: #0f172a; margin: 0 0 0.2rem 0; display: flex; align-items: center;}
+  .sec::before {content: ""; width: 4px; height: 0.95rem; border-radius: 2px; background: #2563eb; margin-right: 0.5rem;}
+
+  /* 지표 카드 */
   .kpis {display: flex; flex-wrap: wrap; gap: 0.5rem;}
-  .kpi {flex: 1 1 110px; background: #f1f4f8; border-radius: 8px; padding: 0.35rem 0.7rem; min-width: 0;}
-  .kpi .l {font-size: 0.72rem; color: #5b6573; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
-  .kpi .v {font-size: 1rem; font-weight: 600; color: #1f2d3d; white-space: nowrap;}
+  .kpi {flex: 1 1 100px; background: #fff; border: 1px solid #e5e9f2; border-radius: 12px; padding: 0.45rem 0.8rem;
+        min-width: 0; box-shadow: 0 1px 3px rgba(15,23,42,0.04);}
+  .kpi .l {font-size: 0.68rem; font-weight: 600; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;}
+  .kpi .v {font-size: 1.12rem; font-weight: 700; color: #0f172a; white-space: nowrap; letter-spacing: -0.01em;}
+  .kpi .v.pos {color: #059669;} .kpi .v.neg {color: #dc2626;}
+
+  /* 입력·버튼 */
+  div[data-baseweb="select"] > div, div[data-baseweb="input"] {background: #fff !important; border-radius: 10px !important;}
+  span[data-baseweb="tag"] {background: #dbeafe !important; color: #1e40af !important; border-radius: 7px !important;}
+  span[data-baseweb="tag"] svg {fill: #1e40af !important;}
+  .st-key-hero .stButton button {border-radius: 10px; border: 1px solid rgba(255,255,255,0.35);
+                    background: rgba(255,255,255,0.12); color: #fff; font-weight: 600;}
+  .st-key-hero .stButton button p {font-size: 0.8rem !important; color: #fff;}
+  .st-key-hero .stButton button:hover {background: rgba(255,255,255,0.24); border-color: rgba(255,255,255,0.6);}
+  div[data-testid="stDataFrame"] {border-radius: 10px; overflow: hidden;}
 </style>""", unsafe_allow_html=True)
+NAVY, BLUE, SKY, AMBER, TEAL, ROSE, SLATE = "#1e3a8a", "#2563eb", "#93c5fd", "#f59e0b", "#0d9488", "#e11d48", "#94a3b8"
 
 GRID = np.linspace(0.25, 50, 300)
 LABELS = {c: c.replace("KTB_", "") for c in TENORS}
 
 
-def kpis(items: dict) -> None:
-    html = "".join(f'<div class="kpi"><div class="l">{k}</div><div class="v">{v}</div></div>' for k, v in items.items())
+def kpis(items: dict, signed: tuple = ()) -> None:
+    """지표 카드 한 줄. signed에 든 항목은 값의 부호에 따라 초록/빨강으로 칠한다."""
+    def tone(k, v):
+        if k not in signed:
+            return ""
+        s = str(v).lstrip()
+        return " neg" if s.startswith(("-", "−")) else (" pos" if s not in ("0", "0.0", "없음") else "")
+    html = "".join(f'<div class="kpi"><div class="l">{k}</div><div class="v{tone(k, v)}">{v}</div></div>'
+                   for k, v in items.items())
     st.markdown(f'<div class="kpis">{html}</div>', unsafe_allow_html=True)
 
 
+_card_ids = iter(range(10 ** 6))
+
+
 def section(title: str):
-    """제목이 붙은 테두리 영역. 그래프·표를 영역별로 구분해서 보여준다."""
-    box = st.container(border=True)
+    """제목이 붙은 흰 카드. 그래프·표를 영역별로 구분해서 보여준다."""
+    box = st.container(border=True, key=f"card{next(_card_ids)}")
     box.markdown(f'<div class="sec">{title}</div>', unsafe_allow_html=True)
     return box
 
 
 def tight(fig: go.Figure, h: int) -> go.Figure:
-    """범례는 그림 위쪽 여백(t)에 두어 그래프 영역과 겹치지 않게 한다."""
-    fig.update_layout(height=h, margin=dict(l=8, r=8, t=30, b=8), font=dict(size=11, family=FONT),
-                      plot_bgcolor="white", paper_bgcolor="rgba(0,0,0,0)",
-                      legend=dict(orientation="h", y=1.02, yanchor="bottom", x=0, font=dict(size=10)))
-    fig.update_xaxes(gridcolor="#eceff3")
-    fig.update_yaxes(gridcolor="#eceff3")
+    """공통 차트 스타일. 범례는 그림 위쪽 여백에 두어 그래프 영역과 겹치지 않게 한다."""
+    fig.update_layout(height=h, margin=dict(l=4, r=4, t=28, b=4), font=dict(size=11, family=FONT, color="#475569"),
+                      plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)", hovermode="x unified",
+                      hoverlabel=dict(font=dict(family=FONT, size=11), bgcolor="white", bordercolor="#e5e9f2"),
+                      legend=dict(orientation="h", y=1.0, yanchor="bottom", x=0, font=dict(size=10.5),
+                                  bgcolor="rgba(0,0,0,0)"))
+    fig.update_xaxes(gridcolor="#f1f4f9", linecolor="#e2e8f0", zeroline=False, ticks="", title_font=dict(size=10.5))
+    fig.update_yaxes(gridcolor="#f1f4f9", linecolor="#e2e8f0", zeroline=False, ticks="", title_font=dict(size=10.5))
     return fig
 
 
@@ -134,15 +186,19 @@ rates = par_to_spot(par)                           # 이후 모든 분석은 현
 fac, lam_year = _model(rates, lam_saved)
 last = rates.index[-1]
 
-h1, h2 = st.columns([6, 1], vertical_alignment="center")
-h1.markdown(f'<p class="title">📈 NSS Model을 활용한 KTB Trading Strategy</p>'
-            f'<p class="meta">국고채 지표금리(ECOS API)를 부트스트래핑한 현물금리 · {rates.index[0]:%Y-%m-%d} ~ {last:%Y-%m-%d} · '
-            f'API 확인 {checked_at:%m-%d %H:%M} KST(1시간마다 갱신)'
-            f'{" · 신규 " + str(len(new_rows)) + "일 반영" if len(new_rows) else ""}'
-            f'{" · " + live_msg if live_msg else ""}</p>', unsafe_allow_html=True)
-if h2.button("최신 금리 확인", use_container_width=True):
-    _fetch_new.clear()
-    st.rerun()
+chips = [f"국고채 현물금리 (ECOS 지표금리 부트스트래핑)", f"{rates.index[0]:%Y.%m.%d} ~ {last:%Y.%m.%d}",
+         f"7개 만기 · λ = {LAMBDA}"]
+status = (f'<span class="chip warn">{live_msg}</span>' if live_msg else
+          f'<span class="chip live">API 확인 {checked_at:%m-%d %H:%M} KST'
+          f'{" · 신규 " + str(len(new_rows)) + "일" if len(new_rows) else ""}</span>')
+with st.container(key="hero"):
+    h1, h2 = st.columns([6, 1], vertical_alignment="center")
+    h1.markdown(f'<p class="hero-t">NSS Model을 활용한 KTB Trading Strategy<span>국고채 커브 모니터링 · 전략 백테스트</span></p>'
+                f'<div class="chips">{"".join(f"<span class=chip>{c_}</span>" for c_ in chips)}{status}</div>',
+                unsafe_allow_html=True)
+    if h2.button("↻ 최신 금리 확인", use_container_width=True):
+        _fetch_new.clear()
+        st.rerun()
 tab1, tab2, tab3 = st.tabs(["① NSS 곡선 적합", "② 전략 백테스트", "③ 전략 설명"])
 
 
@@ -169,24 +225,29 @@ with tab1:
     g1, g2 = st.columns([3, 2])
     with g1, section(f"수익률곡선 ({day:%Y-%m-%d})"):
         fig = go.Figure()
+        past_col = {"1주 전": "#a5b4fc", "1개월 전": "#7dd3fc", "3개월 전": "#c4b5fd", "1년 전": "#cbd5e1"}
         for name, days in {"1주 전": 7, "1개월 전": 30, "3개월 전": 91, "1년 전": 365}.items():
             if name in compare:
                 d0 = nearest(rates.index, day - pd.Timedelta(days=days))
                 t0, y0 = points(rates.loc[d0])
                 fig.add_trace(go.Scatter(x=GRID, y=curve(GRID, fit_ns(t0, y0, LAMBDA)["beta"], LAMBDA),
-                                         name=f"{name} ({d0:%y.%m.%d})", line=dict(dash="dot", width=1.4)))
-        fig.add_trace(go.Scatter(x=GRID, y=curve(GRID, ns["beta"], LAMBDA), name=f"NS (λ={LAMBDA} 고정)",
-                                 line=dict(width=3, color="#1f4e8c")))
+                                         name=f"{name} ({d0:%y.%m.%d})",
+                                         line=dict(dash="dot", width=1.8, color=past_col[name])))
+        fig.add_trace(go.Scatter(x=GRID, y=curve(GRID, ns["beta"], LAMBDA), name=f"NS (λ={LAMBDA})",
+                                 line=dict(width=3, color=NAVY)))
         if len(t) >= 6:
             f = fit_nss(t, y)
             fig.add_trace(go.Scatter(x=GRID, y=curve(GRID, f["beta"], f["lam1"], f["lam2"]), name="NSS",
-                                     line=dict(width=2, color="#d9822b")))
+                                     line=dict(width=2, color=AMBER, dash="dash")))
         fig.add_trace(go.Scatter(x=t, y=par.loc[day, list(TENORS)].values, mode="markers", name="지표금리(YTM)",
-                                 marker=dict(size=8, color="white", line=dict(color="#888", width=1.5))))
-        fig.add_trace(go.Scatter(x=t, y=y, mode="markers", name="현물금리", marker=dict(size=9, color="black")))
+                                 marker=dict(size=8, color="white", line=dict(color=SLATE, width=1.5))))
+        fig.add_trace(go.Scatter(x=t, y=y, mode="markers", name="현물금리",
+                                 marker=dict(size=9, color=BLUE, line=dict(color="white", width=1.5))))
         fig.update_xaxes(title_text="만기(년)")
         fig.update_yaxes(title_text="금리(%)")
         st.plotly_chart(tight(fig, 240), width="stretch")
+        st.caption(lines("현물금리는 지표금리(YTM)를 부트스트래핑해 구함",
+                         "NS는 요인 분석과 전략에, NSS는 곡선 그림에만 사용함"))
     with g2, section("만기별 현물금리와 변화"):
         tbl = pd.DataFrame({"현물(%)": row[list(TENORS)],
                             "현물−YTM(bp)": (row[list(TENORS)] - par.loc[day, list(TENORS)]) * 100})
@@ -196,16 +257,14 @@ with tab1:
         tbl.index = [LABELS[c_] for c_ in tbl.index]
         st.dataframe(tbl.style.format("{:.3f}", subset=["현물(%)"])
                      .format("{:+.1f}", subset=tbl.columns[1:]), width="stretch", height=283)
-        st.caption(lines("현물금리는 지표금리(YTM)를 부트스트래핑해 구함",
-                         "NS는 요인 분석과 전략에, NSS는 곡선 그림에만 사용함"))
 
     h1, h2 = st.columns([3, 2])
     with h1, section(f"NS 요인 추이 (λ={LAMBDA} 고정, 단위 %p)"):
         f3 = go.Figure()
-        f3.add_trace(go.Scatter(x=fac.index, y=fac["beta0"], name="β0 수준"))
-        f3.add_trace(go.Scatter(x=fac.index, y=-fac["beta1"], name="−β1 기울기"))
-        f3.add_trace(go.Scatter(x=fac.index, y=fac["beta2"], name="β2 곡률"))
-        f3.add_vline(x=day, line_dash="dot", line_color="#999")
+        for col_, nm, colr, sgn in [("beta0", "β0 수준", NAVY, 1), ("beta1", "−β1 기울기", AMBER, -1),
+                                    ("beta2", "β2 곡률", TEAL, 1)]:
+            f3.add_trace(go.Scatter(x=fac.index, y=sgn * fac[col_], name=nm, line=dict(color=colr, width=1.5)))
+        f3.add_vline(x=day, line_dash="dot", line_color=SLATE)
         st.plotly_chart(tight(f3, 150), width="stretch")
     with h2, section(f"λ 선택 근거 (사용 λ={LAMBDA}, 점선)"):
         jsp = PROCESSED / "lambda_inference.json"
@@ -214,14 +273,14 @@ with tab1:
             cv = pd.read_csv(PROCESSED / "lambda_cv_by_lambda.csv", index_col="lam")
             pl = pd.read_csv(PROCESSED / "lambda_profile_lik.csv", index_col="lam")
             fl = go.Figure()
-            fl.add_vrect(x0=inf["cv"]["boot_95"][0], x1=inf["cv"]["boot_95"][1], fillcolor="#2e86c1", opacity=0.12, line_width=0)
-            fl.add_vrect(x0=inf["dns_mle"]["lr_95"][0], x1=inf["dns_mle"]["lr_95"][1], fillcolor="#d9822b", opacity=0.25, line_width=0)
-            fl.add_trace(go.Scatter(x=cv.index, y=cv["cv_rmse_bp"], name="교차검증 오차(bp)", line=dict(color="#2e86c1")))
+            fl.add_vrect(x0=inf["cv"]["boot_95"][0], x1=inf["cv"]["boot_95"][1], fillcolor=BLUE, opacity=0.10, line_width=0)
+            fl.add_vrect(x0=inf["dns_mle"]["lr_95"][0], x1=inf["dns_mle"]["lr_95"][1], fillcolor=AMBER, opacity=0.25, line_width=0)
+            fl.add_trace(go.Scatter(x=cv.index, y=cv["cv_rmse_bp"], name="교차검증 오차(bp)", line=dict(color=BLUE, width=2)))
             fl.add_trace(go.Scatter(x=pl.index, y=2 * (pl["loglik"].max() - pl["loglik"]), name="우도비 통계량",
-                                    yaxis="y2", line=dict(color="#d9822b")))
-            fl.add_vline(x=LAMBDA, line_dash="dash", line_color="#333")
+                                    yaxis="y2", line=dict(color=AMBER, width=2)))
+            fl.add_vline(x=LAMBDA, line_dash="dash", line_color="#0f172a")
             fl.update_layout(yaxis=dict(range=[8, 25]), yaxis2=dict(overlaying="y", side="right", showgrid=False, range=[0, 40]))
-            fl.update_xaxes(title_text="λ (년)", range=[0.5, 12])
+            fl.update_xaxes(range=[0.5, 12], ticksuffix="년")
             st.plotly_chart(tight(fl, 106), width="stretch")
             st.caption(lines(f"파란띠: 교차검증 λ의 95% 신뢰구간 {[round(v, 2) for v in inf['cv']['boot_95']]}",
                              f"주황띠: 상태공간 최우추정 λ의 95% 신뢰구간 {[round(v, 2) for v in inf['dns_mle']['lr_95']]}",
@@ -249,22 +308,31 @@ with tab2:
         strat = bt.butterfly(sub, lambda_by_date(sub.index, lam_year) if wing.startswith("NS") else None)
     res = bt.run(strat, sub, window, entry, exit_, cost, vf)
     hl = res["half_life"]
-    kpis({**res["metrics"], "신호 반감기": f"{hl:.0f}일" if np.isfinite(hl) else "없음"})
+    m = res["metrics"]
+    kpis({**m, "신호 반감기": f"{hl:.0f}일" if np.isfinite(hl) else "없음"}, signed=("누적 손익(bp)", "연환산 손익(bp)", "샤프", "t값"))
 
     p1, p2 = st.columns(2)
     with p1, section("누적 손익 (bp, 이자·롤다운·비용 반영)"):
-        fp = go.Figure(go.Scatter(x=res["pnl"].index, y=res["pnl"].cumsum(), fill="tozeroy", name="누적 손익",
-                                  line=dict(color="#1f4e8c")))
+        cum = res["pnl"].cumsum()
+        fp = go.Figure()
+        fp.add_trace(go.Scatter(x=cum.index, y=cum.clip(lower=0), fill="tozeroy", fillcolor="rgba(5,150,105,0.12)",
+                                line=dict(width=0), hoverinfo="skip", showlegend=False))
+        fp.add_trace(go.Scatter(x=cum.index, y=cum.clip(upper=0), fill="tozeroy", fillcolor="rgba(220,38,38,0.12)",
+                                line=dict(width=0), hoverinfo="skip", showlegend=False))
+        fp.add_trace(go.Scatter(x=cum.index, y=cum, name="누적 손익", line=dict(color=NAVY, width=2)))
+        fp.update_layout(showlegend=False)
         st.plotly_chart(tight(fp, 380), width="stretch")
     with p2, section("신호 z-score와 보유 구간"):
         fz = go.Figure()
-        fz.add_trace(go.Scatter(x=res["z"].index, y=res["z"], name="z-score", line=dict(color="#555", width=1)))
-        for lv, dash in [(entry, "dash"), (-entry, "dash"), (exit_, "dot"), (-exit_, "dot")]:
-            fz.add_hline(y=lv, line_dash=dash, line_color="#999")
+        fz.add_hrect(y0=-exit_, y1=exit_, fillcolor=SLATE, opacity=0.08, line_width=0)
+        fz.add_trace(go.Scatter(x=res["z"].index, y=res["z"], name="z-score", line=dict(color="#475569", width=1.2)))
+        for lv in (entry, -entry):
+            fz.add_hline(y=lv, line_dash="dash", line_color=SLATE, line_width=1)
         pos = res["pos"]
-        fz.add_trace(go.Scatter(x=pos.index, y=pos.where(pos != 0) * (entry + 1), mode="markers",
-                                marker=dict(size=3, color=np.where(pos > 0, "#2e86c1", "#c0392b")),
-                                name="보유 (위: 스프레드 상승 베팅, 아래: 하락 베팅)"))
+        fz.add_trace(go.Scatter(x=pos.index, y=pos.where(pos > 0) * (entry + 1), mode="markers", name="스프레드 상승 베팅",
+                                marker=dict(size=4, color=BLUE)))
+        fz.add_trace(go.Scatter(x=pos.index, y=pos.where(pos < 0).abs() * -(entry + 1), mode="markers",
+                                name="스프레드 하락 베팅", marker=dict(size=4, color=ROSE)))
         st.plotly_chart(tight(fz, 380), width="stretch")
 
     legs = {k_: (v.dropna().iloc[-1] if isinstance(v, pd.Series) else v) for k_, v in strat.legs.items()}
