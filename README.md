@@ -4,8 +4,8 @@
 
 *국고채 수익률곡선을 Nelson-Siegel로 읽고, 곡선 모양의 평균회귀에 거는 전략을 검증합니다.*
 
+[![Open in Streamlit](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://krw-curve-dashboard.streamlit.app)
 ![Python](https://img.shields.io/badge/python-3.11-3776AB?logo=python&logoColor=white)
-![Streamlit](https://img.shields.io/badge/streamlit-dashboard-FF4B4B?logo=streamlit&logoColor=white)
 ![Data](https://img.shields.io/badge/data-ECOS%20·%20공공데이터포털%20·%20금융투자협회-1f4e8c)
 
 <img src="docs/dashboard.png" width="85%" alt="대시보드">
@@ -41,6 +41,10 @@
 자세한 수식·표·한계는 **[docs/METHODOLOGY.md](docs/METHODOLOGY.md)**.
 
 ## 실행
+
+**바로 보기 → [krw-curve-dashboard.streamlit.app](https://krw-curve-dashboard.streamlit.app)**
+
+로컬에서:
 
 ```bash
 cd code
