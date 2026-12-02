@@ -159,9 +159,9 @@ with tab1:
             fl.update_layout(yaxis=dict(range=[8, 25]), yaxis2=dict(overlaying="y", side="right", showgrid=False, range=[0, 40]))
             fl.update_xaxes(title_text="λ (년)", range=[0.5, 12])
             st.plotly_chart(tight(fl, 172), width="stretch")
-            st.caption(lines(f"파란 띠는 교차검증 λ의 95% 구간 {inf['cv']['boot_95']}임",
-                             f"주황 띠는 상태공간 최우추정 λ의 95% 구간 {[round(v, 2) for v in inf['dns_mle']['lr_95']]}임",
-                             "주황 띠는 모형 가정을 전제로 하므로 실제 불확실성은 파란 띠에 더 가까움"))
+            st.caption(lines(f"파란띠: 교차검증 λ의 95% 신뢰구간 {inf['cv']['boot_95']}",
+                             f"주황띠: 상태공간 최우추정 λ의 95% 신뢰구간 {[round(v, 2) for v in inf['dns_mle']['lr_95']]}",
+                             r"\*주황띠는 모형 가정을 전제로 하므로 실제 불확실성은 파란 띠에 더 가까움"))
         else:
             st.info("λ 진단 결과를 보려면 `python lambda_inference.py`를 먼저 실행해야 함")
 
