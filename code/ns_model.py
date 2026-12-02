@@ -126,12 +126,14 @@ def fit_panel(rates: pd.DataFrame, lam, min_points: int = 4) -> pd.DataFrame:
     return pd.concat(out).sort_index().rename_axis("date")
 
 
-# λ는 사전에 고정한다.
-# 만기 점이 7~8개뿐이라 SSE가 λ에 대해 거의 평평하고 봉우리가 둘(≈1.3, ≈3~5)이어서,
-# 데이터로 고르면 1년치만 추가돼도 1.3 ↔ 3.2로 뒤집힌다. 적합 오차 차이는 작으므로
-# 곡률 로딩 f2가 5년에서 최대가 되도록 λ를 정한다 (f2 최대점: τ/λ ≈ 1.7933).
-CURVATURE_PEAK_YEARS = 5.0
-LAMBDA = CURVATURE_PEAK_YEARS / 1.7933
+# λ 선택: 학습 구간(~2019)의 leave-one-out 교차검증 오차가 최소인 값으로 고정한다.
+# (근거·비교는 lambda_search.py, 결과는 data/processed/lambda_report.csv)
+# - SSE 최소(표준 격자 탐색)는 SSE가 λ에 대해 평평하고 봉우리가 둘이라 기간에 따라 1.45 ↔ 3.24로 뒤집힌다.
+# - 매일 λ를 추정하면 적합은 좋아지지만 곡률 요인이 하루 평균 3%p씩 흔들려 해석이 불가능하다.
+# - 교차검증 λ는 학습 구간(6.07)과 전 기간(4.92)이 비슷하고, 표본 외 오차·요인 안정성·곡률 해석력이 가장 좋다.
+#   곡률 로딩 최대 만기 = 1.7933 × λ ≈ 10.9년.
+LAMBDA = 6.07
+CURVATURE_PEAK_YEARS = 1.7933 * LAMBDA
 
 
 def main() -> None:
@@ -141,7 +143,7 @@ def main() -> None:
     out = PROCESSED / "ns_factors.csv"
     panel.to_csv(out)
     (PROCESSED / "ns_lambda.txt").write_text(f"{lam}", encoding="utf-8")
-    print(f"고정 λ = {lam:.2f}년 (곡률 최대 {CURVATURE_PEAK_YEARS:.0f}년),  {len(panel)}일 적합,  "
+    print(f"고정 λ = {lam:.2f}년 (곡률 최대 {CURVATURE_PEAK_YEARS:.1f}년),  {len(panel)}일 적합,  "
           f"평균 RMSE {panel['rmse'].mean()*100:.1f}bp")
     print(f"참고: 전 기간 SSE 최소 λ = {choose_fixed_lambda(rates):.2f}년 (식별이 약해 사용하지 않음)")
     print(f"저장: {out}")

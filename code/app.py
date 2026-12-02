@@ -147,6 +147,23 @@ with tab2:
                      legend=dict(orientation="h"), yaxis_title="%p")
     st.plotly_chart(f3, width="stretch")
 
+    prof_path, rep_path = PROCESSED / "lambda_profile.csv", PROCESSED / "lambda_report.csv"
+    if prof_path.exists() and rep_path.exists():
+        with st.expander("λ 선택 진단 (lambda_search.py)"):
+            prof = pd.read_csv(prof_path, index_col="lam")
+            fl = go.Figure()
+            fl.add_trace(go.Scatter(x=prof.index, y=prof["rmse_bp"], name="적합 오차 (전 기간)"))
+            fl.add_trace(go.Scatter(x=prof.index, y=prof["cv_rmse_bp"], name="LOO-CV 오차 (전 기간)"))
+            fl.add_trace(go.Scatter(x=prof.index, y=prof["cv_rmse_bp_train"], name="LOO-CV 오차 (~2019 학습)",
+                                    line=dict(dash="dot")))
+            fl.add_vline(x=LAM, line_dash="dash", annotation_text=f"사용 λ={LAM:.2f}")
+            fl.update_layout(height=340, xaxis_title="λ (년)", yaxis_title="RMSE (bp)", margin=dict(t=20),
+                             legend=dict(orientation="h"))
+            st.plotly_chart(fl, width="stretch")
+            st.dataframe(pd.read_csv(rep_path, index_col=0), width="stretch")
+            st.caption("적합 오차는 λ에 대해 거의 평평해서 λ를 정하기 어렵다. 매일 λ를 추정하면 곡률 요인이 크게 흔들린다. "
+                       "그래서 학습 구간의 교차검증 오차가 최소인 λ를 고정해 쓴다.")
+
 # ---------- 3. 전략 백테스트 ----------
 with tab3:
     c0, c1 = st.columns([1, 3])
@@ -265,8 +282,9 @@ with tab5:
         fig5 = go.Figure(go.Scatter(x=m.index, y=m["ret"].cumsum(), fill="tozeroy", name="누적 L/S 수익률(%)"))
         fig5.update_layout(title="누적 L/S 수익률 (%, 비용 차감)", height=320, margin=dict(t=40))
         st.plotly_chart(fig5, width="stretch")
-    st.warning("최소 거래대금 기준에 따라 결과가 크게 달라집니다 (제한 없음 IR≈1.75 → 1억 이상 ≈1.15 → 10억 이상 ≈0.24). "
-               "일반채권시장 소액 거래 가격의 잡음이 괴리와 평균회귀를 과장하기 때문이며, 실제 거래 가능한 수익은 훨씬 작다고 봐야 합니다.")
+    st.warning("거래대금 제한이 없으면 λ와 상관없이 IR≈1.75로 높게 나오지만, 이는 일반채권시장 소액 거래 가격의 잡음 때문입니다. "
+               "1억원 이상 거래만 쓰면 IR이 λ에 따라 −0.07~1.17로 흔들리고, 10억원 이상이면 대부분 0 이하입니다. "
+               "견고한 종목 상대가치 수익은 확인되지 않았습니다.")
     if res5["last_picks"]:
         ym, lg, sh = res5["last_picks"]
         st.caption(f"{ym} 말 선정 종목")

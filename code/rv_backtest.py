@@ -92,9 +92,10 @@ def ls_weights(long: pd.DataFrame, short: pd.DataFrame) -> tuple[pd.Series, pd.S
 
 
 def run(rates: pd.DataFrame, signal: str = "loo", quantile: float = 0.1, min_n: int = 2,
-        cost_bp: float = 1.0, band_bp: float = 40, snap: pd.DataFrame | None = None) -> dict:
+        cost_bp: float = 1.0, band_bp: float = 40, snap: pd.DataFrame | None = None,
+        lam: float = LAMBDA) -> dict:
     snap = load_snapshots(rates, band_bp) if snap is None else snap
-    res = add_zscore(residuals(snap))
+    res = add_zscore(residuals(snap, lam))
     col = {"raw": "resid", "loo": "resid_loo", "z": "resid_z"}[signal]
     months = sorted(res["ym"].unique())
     by_m = {m: g.set_index("name") for m, g in res.groupby("ym")}
