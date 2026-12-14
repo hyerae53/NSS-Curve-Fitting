@@ -157,18 +157,35 @@ def _load_saved(_stamp: float):
 
 
 @st.cache_data(ttl=3600, show_spinner="ECOS API에서 최신 금리를 확인하는 중…")
-def _fetch_new(after: str):
-    """저장된 마지막 날짜 이후의 지표금리(YTM)를 ECOS API로 받는다. 1시간 동안 캐시."""
-    key = _ecos_key()
+def _fetch_ok(after: str, key: str):
+    """저장된 마지막 날짜 이후의 지표금리(YTM)를 ECOS API로 받는다. 성공한 결과만 1시간 캐시한다
+    (예외는 캐시되지 않으므로, 실패하면 다음 확인 때 다시 시도한다)."""
     checked = dt.datetime.now(KST)
+    start = (pd.Timestamp(after) + pd.Timedelta(days=1)).strftime("%Y%m%d")
+    new = fetch_panel(key, start, checked.strftime("%Y%m%d"))
+    return (new[list(TENORS)].dropna() if len(new) else new), checked
+
+
+RETRY_AFTER = dt.timedelta(minutes=5)   # 실패 후 다시 시도하기까지의 간격
+
+
+def _fetch_new(after: str):
+    """(신규 금리, 확인 시각, 안내 문구). 실패하면 저장된 데이터로 동작하고, 5분 뒤 다시 시도한다."""
+    key = _ecos_key()
+    now = dt.datetime.now(KST)
     if not key:
-        return pd.DataFrame(), checked, "API 키가 없어 저장된 데이터를 사용함"
+        return pd.DataFrame(), now, "API 키가 없어 저장된 데이터를 사용함"
+    fail = st.session_state.get("ecos_fail")
+    if fail and now - fail[0] < RETRY_AFTER:
+        return pd.DataFrame(), fail[0], fail[1]
     try:
-        start = (pd.Timestamp(after) + pd.Timedelta(days=1)).strftime("%Y%m%d")
-        new = fetch_panel(key, start, checked.strftime("%Y%m%d"))
-        return (new[list(TENORS)].dropna() if len(new) else new), checked, ""
+        new, checked = _fetch_ok(after, key)
+        st.session_state.pop("ecos_fail", None)
+        return new, checked, ""
     except Exception as e:     # API 장애 시에도 대시보드는 저장된 데이터로 동작
-        return pd.DataFrame(), checked, f"ECOS API 조회 실패로 저장된 데이터를 사용함 ({type(e).__name__})"
+        msg = f"ECOS API 응답 지연으로 저장된 데이터를 사용함 ({type(e).__name__}, 5분 뒤 자동 재시도)"
+        st.session_state["ecos_fail"] = (now, msg)
+        return pd.DataFrame(), now, msg
 
 
 @st.cache_data
@@ -197,7 +214,8 @@ with st.container(key="hero"):
                 f'<div class="chips">{"".join(f"<span class=chip>{c_}</span>" for c_ in chips)}{status}</div>',
                 unsafe_allow_html=True)
     if h2.button("↻ 최신 금리 확인", use_container_width=True):
-        _fetch_new.clear()
+        _fetch_ok.clear()
+        st.session_state.pop("ecos_fail", None)
         st.rerun()
 tab1, tab2, tab3 = st.tabs(["① NSS 곡선 적합", "② 전략 백테스트", "③ 전략 설명"])
 
