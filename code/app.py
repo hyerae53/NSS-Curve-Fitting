@@ -8,12 +8,14 @@
 from __future__ import annotations
 
 import datetime as dt
+import io
 import json
 import os
 
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
+import requests
 import streamlit as st
 
 import backtest as bt
@@ -167,25 +169,44 @@ def _fetch_ok(after: str, key: str):
 
 
 RETRY_AFTER = dt.timedelta(minutes=5)   # 실패 후 다시 시도하기까지의 간격
+GITHUB_CSV = "https://raw.githubusercontent.com/hyerae53/NSS-Curve-Fitting/main/data/raw/ecos_ktb_daily.csv"
+
+
+@st.cache_data(ttl=1800, show_spinner=False)
+def _fetch_github(after: str) -> pd.DataFrame:
+    """GitHub Actions가 매 영업일 저녁 ECOS에서 받아 커밋한 금리 파일에서 저장분 이후 날짜만 가져온다.
+    Streamlit Cloud(해외)에서 ECOS 연결이 막힐 때의 대체 경로."""
+    r = requests.get(GITHUB_CSV, timeout=(5, 20))
+    r.raise_for_status()
+    df = pd.read_csv(io.StringIO(r.content.decode("utf-8-sig")), parse_dates=["date"], index_col="date")
+    return df.loc[df.index > pd.Timestamp(after), list(TENORS)].dropna()
+
+
+def _fallback(after: str, now, why: str):
+    """ECOS 실패 시 GitHub 사본으로 대체. 그것도 실패하면 배포된 저장 데이터로 동작."""
+    try:
+        new = _fetch_github(after)
+        return new, now, "", f"ECOS 연결 지연({why})으로 GitHub 일일 갱신본 사용"
+    except Exception:
+        return pd.DataFrame(), now, f"ECOS 연결 지연({why})으로 저장된 데이터를 사용함, 5분 뒤 자동 재시도", ""
 
 
 def _fetch_new(after: str):
-    """(신규 금리, 확인 시각, 안내 문구). 실패하면 저장된 데이터로 동작하고, 5분 뒤 다시 시도한다."""
+    """(신규 금리, 확인 시각, 경고 문구, 대체 경로 안내). ECOS → GitHub 사본 → 저장 데이터 순으로 시도한다."""
     key = _ecos_key()
     now = dt.datetime.now(KST)
     if not key:
-        return pd.DataFrame(), now, "API 키가 없어 저장된 데이터를 사용함"
+        return _fallback(after, now, "API 키 없음")
     fail = st.session_state.get("ecos_fail")
     if fail and now - fail[0] < RETRY_AFTER:
-        return pd.DataFrame(), fail[0], fail[1]
+        return _fallback(after, fail[0], fail[1])
     try:
         new, checked = _fetch_ok(after, key)
         st.session_state.pop("ecos_fail", None)
-        return new, checked, ""
-    except Exception as e:     # API 장애 시에도 대시보드는 저장된 데이터로 동작
-        msg = f"ECOS API 응답 지연으로 저장된 데이터를 사용함 ({type(e).__name__}, 5분 뒤 자동 재시도)"
-        st.session_state["ecos_fail"] = (now, msg)
-        return pd.DataFrame(), now, msg
+        return new, checked, "", ""
+    except Exception as e:     # 해외 서버에서 ECOS 연결이 막히는 경우가 있어 GitHub 사본으로 대체
+        st.session_state["ecos_fail"] = (now, type(e).__name__)
+        return _fallback(after, now, type(e).__name__)
 
 
 @st.cache_data
@@ -196,7 +217,7 @@ def _model(rates_: pd.DataFrame, lam_saved: pd.Series):
 
 
 saved, lam_saved = _load_saved(_mtime(RAW_DIR / "ecos_ktb_daily.csv", PROCESSED / "lambda_by_year.csv"))
-new_rows, checked_at, live_msg = _fetch_new(f"{saved.index[-1]:%Y-%m-%d}")
+new_rows, checked_at, live_msg, via = _fetch_new(f"{saved.index[-1]:%Y-%m-%d}")
 par = pd.concat([saved, new_rows]).sort_index() if len(new_rows) else saved
 par = par[~par.index.duplicated(keep="last")]
 rates = par_to_spot(par)                           # 이후 모든 분석은 현물금리 기준
@@ -206,7 +227,7 @@ last = rates.index[-1]
 chips = [f"국고채 현물금리 (ECOS 지표금리 부트스트래핑)", f"{rates.index[0]:%Y.%m.%d} ~ {last:%Y.%m.%d}",
          f"7개 만기 · λ = {LAMBDA}"]
 status = (f'<span class="chip warn">{live_msg}</span>' if live_msg else
-          f'<span class="chip live">API 확인 {checked_at:%m-%d %H:%M} KST'
+          f'<span class="chip live">{via or "API 확인 " + f"{checked_at:%m-%d %H:%M} KST"}'
           f'{" · 신규 " + str(len(new_rows)) + "일" if len(new_rows) else ""}</span>')
 with st.container(key="hero"):
     h1, h2 = st.columns([6, 1], vertical_alignment="center")

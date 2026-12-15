@@ -1,10 +1,11 @@
 name: update-data
 
-# 매주 월요일 09:00(KST) ECOS API로 금리를 다시 받고, NS 요인·연도별 λ·README 결과를 갱신한다.
+# 매 영업일(월~금) 18:30(KST) ECOS API로 금리를 다시 받고, NS 요인·연도별 λ·README 결과를 갱신한다.
+# 대시보드는 Streamlit Cloud에서 ECOS 연결이 막히면 이 갱신본(raw.githubusercontent.com)을 읽는다.
 # 저장소 Settings → Secrets and variables → Actions 에 ECOS_API_KEY 가 있어야 한다.
 on:
   schedule:
-    - cron: "0 0 * * 1"
+    - cron: "30 9 * * 1-5"
   workflow_dispatch:
 
 permissions:
